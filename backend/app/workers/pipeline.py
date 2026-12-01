@@ -51,18 +51,33 @@ async def upsert_supplier_from_extraction(db: AsyncSession, data: dict, source_u
     existing.last_seen_at = datetime.now(timezone.utc)
     await db.flush()
 
-    # contacts
+    # contacts: dedupe on (type, value) — re-crawls must not pile up copies
+    seen_contacts = set((await db.execute(
+        select(SupplierContact.type, SupplierContact.value)
+        .where(SupplierContact.supplier_id == existing.id)
+    )).all())
     for c in data.get("contacts") or []:
         if not c.get("value"):
             continue
-        db.add(SupplierContact(supplier_id=existing.id, type=c.get("type", "phone"), value=c["value"]))
+        key = (c.get("type", "phone"), c["value"])
+        if key in seen_contacts:
+            continue
+        seen_contacts.add(key)
+        db.add(SupplierContact(supplier_id=existing.id, type=key[0], value=key[1]))
 
-    # categories (name match; create if missing)
+    # categories (name match; create if missing); dedupe on the composite PK —
+    # a re-crawl of the same supplier would otherwise raise IntegrityError.
+    seen_cats = set((await db.execute(
+        select(SupplierCategory.category_id).where(SupplierCategory.supplier_id == existing.id)
+    )).scalars().all())
     for cat_name in data.get("categories") or []:
         cat = (await db.execute(select(Category).where(Category.name_en == cat_name))).scalars().first()
         if not cat:
             cat = Category(name_en=cat_name, name_ru=cat_name)
             db.add(cat); await db.flush()
+        if cat.id in seen_cats:
+            continue
+        seen_cats.add(cat.id)
         db.add(SupplierCategory(supplier_id=existing.id, category_id=cat.id))
 
     return existing
