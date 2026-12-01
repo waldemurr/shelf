@@ -46,10 +46,13 @@ async def load_suppliers(db):
                 s.price_currency = row.get("price_currency") or "RUB"
                 s.price_unit = row.get("price_unit")
             s.data_completeness = 0.5
-            if row.get("phone"):
-                db.add(SupplierContact(supplier_id=s.id, type="phone", value=row["phone"]))
-            if row.get("email"):
-                db.add(SupplierContact(supplier_id=s.id, type="email", value=row["email"]))
+            existing_contacts = set((await db.execute(
+                select(SupplierContact.type, SupplierContact.value)
+                .where(SupplierContact.supplier_id == s.id)
+            )).all())
+            for ctype, value in (("phone", row.get("phone")), ("email", row.get("email"))):
+                if value and (ctype, value) not in existing_contacts:
+                    db.add(SupplierContact(supplier_id=s.id, type=ctype, value=value))
     await db.commit()
 
 async def main():
