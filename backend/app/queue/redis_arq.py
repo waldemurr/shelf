@@ -2,6 +2,7 @@ from __future__ import annotations
 from typing import Callable, Awaitable, Any
 from arq import create_pool
 from arq.connections import RedisSettings
+from arq.constants import default_queue_name
 from app.core.config import settings
 
 # Map logical topic -> arq job function name (registered in WorkerSettings)
@@ -43,8 +44,8 @@ class RedisArqQueue:
 
     async def lag(self, topic: str) -> int:
         pool = await self._get_pool()
-        # arq queue length for the job name
-        job_name = TOPIC_TO_JOB[topic]
-        return await pool.zcard(f"arq:queue:{job_name}")
+        # arq enqueues all jobs into a single sorted set (arq.constants.default_queue_name);
+        # it does not keep per-job queues, so lag is the whole queue's depth.
+        return await pool.zcard(default_queue_name)
 
 queue: RedisArqQueue = RedisArqQueue()
