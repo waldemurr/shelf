@@ -14,10 +14,17 @@ _client = AsyncOpenAI(
 )
 
 async def chat_json(model: str, system: str, user: str, schema: dict[str, Any] | None = None) -> dict:
+    if schema is None:
+        response_format: dict[str, Any] = {"type": "json_object"}
+    else:
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {"name": "response", "schema": schema, "strict": True},
+        }
     resp = await _client.chat.completions.create(
         model=model,
         messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-        response_format={"type": "json_object"} if schema is None else {"type": "json_object"},
+        response_format=response_format,
         temperature=0.1,
     )
     content = resp.choices[0].message.content or "{}"
