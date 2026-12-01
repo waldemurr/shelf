@@ -1,0 +1,28 @@
+# Quality ledger — the only shared state between the quality agents and the humans.
+# Validated by scripts/ledger_check.py (also a CI step). Process: docs/process.md.
+#
+# Entry schema (findings):
+#   id            Q-NNN (new findings) or F-NN (carried over from the 2026-10-31 security audit)
+#   module        path the defect lives in (file or package)
+#   severity      critical | high | medium | low
+#                 critical = cross-scope data leak, auth bypass, data loss
+#                 high     = wrong answer or citation, lost job, 500 on a main path
+#                 medium   = wrong edge case, missing validation, missing operational control
+#                 low      = clarity, dead code, style, tooling
+#   kind          bug | security | contract | dead-code | perf | docs | test | tooling | decision
+#   title         one line
+#   evidence      what, where (file:line), and how to reproduce: a failing test path::name or a command
+#   status        open | fix-proposed | verified | rejected | wontfix | closed-prior
+#                 open         set by the auditor, only with a reproduction
+#                 fix-proposed set by the fixer, with fix_commit and test
+#                 verified     set only by the verifier, with verified_by
+#                 rejected     fixer (reproduction does not fail) or verifier (fix does not hold); decision says why
+#                 wontfix      only a human, with decision
+#                 closed-prior fixed before this ledger existed; decision points at the proof
+#   found_by, found_at, fix_commit, test, verified_by, decision
+#   needs_decision: true   a product/owner decision is required before any fix; the loop skips it
+#
+# hypotheses: things an agent believes but could not reproduce. Not findings. Fields: module, question, found_by, found_at.
+
+findings: []
+hypotheses: []
