@@ -3,12 +3,12 @@ import logging
 from sqlalchemy import select
 from app.db.session import SessionLocal
 from app.db.models import Source, CrawlJob, DiscoveryRun, Supplier
-from backend.app.fetchers.http import HttpFetcher
-from backend.app.fetchers.camoufox import CamoufoxFetcher
+from app.fetchers.http import HttpFetcher
+from app.fetchers.camoufox import CamoufoxFetcher
 from app.core.config import settings
-from backend.app.ai import openrouter
-from backend.app.ai.prompts import EXTRACT_SYSTEM, EXTRACT_SCHEMA, CLASSIFY_SYSTEM, RATIONALE_SYSTEM
-from backend.app.workers.pipeline import upsert_supplier_from_extraction, register_discovered_source
+from app.ai import openrouter
+from app.ai.prompts import EXTRACT_SYSTEM, EXTRACT_SCHEMA, CLASSIFY_SYSTEM, RATIONALE_SYSTEM
+from app.workers.pipeline import upsert_supplier_from_extraction, register_discovered_source
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ async def job_enrich(ctx, payload: dict):
     return {"ok": True}
 
 async def job_discover(ctx, payload: dict):
-    from backend.app.workers.discovery import run_discovery
+    from app.workers.discovery import run_discovery
     await run_discovery(payload["run_id"])
 
 async def job_index(ctx, payload: dict):

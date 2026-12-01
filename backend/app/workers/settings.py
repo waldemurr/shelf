@@ -1,7 +1,7 @@
 from __future__ import annotations
 from arq.connections import RedisSettings
 from app.core.config import settings
-from backend.app.workers.tasks import (
+from app.workers.tasks import (
     job_crawl, job_crawl_result, job_enrich, job_discover, job_index, job_dlq,
 )
 

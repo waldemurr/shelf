@@ -1,8 +1,8 @@
-from backend.app.api.routers import discover
-from backend.app.api.routers import account, admin, agent, auth, feed
+from app.api.routers import discover
+from app.api.routers import account, admin, agent, auth, feed
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from backend.app.api.routers import suppliers
+from app.api.routers import suppliers
 from app.core.config import settings
 
 app = FastAPI(title="Goulash Supplier Discovery", version="0.1.0")

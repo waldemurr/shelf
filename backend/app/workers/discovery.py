@@ -4,11 +4,11 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from app.db.session import SessionLocal
 from app.db.models import DiscoveryRun, Source
-from backend.app.fetchers.http import HttpFetcher
+from app.fetchers.http import HttpFetcher
 from app.core.config import settings
-from backend.app.ai import openrouter
-from backend.app.ai.prompts import CLASSIFY_SYSTEM
-from backend.app.workers.pipeline import register_discovered_source
+from app.ai import openrouter
+from app.ai.prompts import CLASSIFY_SYSTEM
+from app.workers.pipeline import register_discovered_source
 from app.queue.redis_arq import queue
 from app.queue.topics import CRAWL_REQUESTS
 
