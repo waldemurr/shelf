@@ -2,6 +2,7 @@ from __future__ import annotations
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
 from app.db.models import DiscoveryRun
@@ -24,7 +25,10 @@ async def start_discover(body: DiscoverIn, db: AsyncSession = Depends(get_db), u
 
 @router.get("/{run_id}")
 async def get_discover(run_id: UUID, db: AsyncSession = Depends(get_db), user=Depends(get_current_user)):
-    run = await db.get(DiscoveryRun, run_id)
+    # ownership check: 404 (not 403) so other users' run ids are not enumerable
+    run = (await db.execute(
+        select(DiscoveryRun).where(DiscoveryRun.id == run_id, DiscoveryRun.user_id == user.id)
+    )).scalars().first()
     if not run:
         raise HTTPException(404, "not found")
     return {"run_id": str(run.id), "status": run.status,
