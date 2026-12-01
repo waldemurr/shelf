@@ -1,33 +1,32 @@
-
 services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-goulash}
-      POSTGRES_USER: ${POSTGRES_USER:-goulash}
+      POSTGRES_DB: ${POSTGRES_DB:-shelfsense}
+      POSTGRES_USER: ${POSTGRES_USER:-shelfsense}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me}
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-goulash} -d ${POSTGRES_DB:-goulash}"]
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-shelfsense} -d ${POSTGRES_DB:-shelfsense}" ]
       interval: 5s
       timeout: 5s
       retries: 10
     ports:
-      - "5432:5432"
+      - "${POSTGRES_PORT:-8500}:5432"
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes"]
+    command: [ "redis-server", "--appendonly", "yes" ]
     volumes:
       - redisdata:/data
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: [ "CMD", "redis-cli", "ping" ]
       interval: 5s
       timeout: 3s
       retries: 10
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-8501}:6379"
 
   api:
     build:
@@ -42,7 +41,7 @@ services:
       sh -c "alembic upgrade head &&
              uvicorn app.main:app --host 0.0.0.0 --port 8000"
     ports:
-      - "8000:8000"
+      - "${API_PORT:-8502}:8000"
 
   worker:
     build:
@@ -53,7 +52,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: ["arq", "app.workers.settings.WorkerSettings"]
+    command: [ "arq", "app.workers.settings.WorkerSettings" ]
 
   scheduler:
     build:
@@ -64,7 +63,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: ["python", "-m", "app.workers.scheduler"]
+    command: [ "python", "-m", "app.workers.scheduler" ]
 
   frontend:
     build:
@@ -72,7 +71,7 @@ services:
     depends_on:
       - api
     ports:
-      - "3000:80"
+      - "${FRONTEND_PORT:-8510}:80"
 
 volumes:
   pgdata:

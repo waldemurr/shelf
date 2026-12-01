@@ -2,7 +2,7 @@
 Отправляю тестовое задание по вакансии **AI Generalist / AI Automation Specialist**.
 
 **Прототип:** http://<your-vps-ip>:9980
-**Репозиторий:** https://github.com/<you>/goulash-supplier-discovery
+**Репозиторий:** https://github.com/<you>/shelfsense-supplier-discovery
 **API docs:** http://<your-vps-ip>:9981/docs
 
 **Что внутри:**

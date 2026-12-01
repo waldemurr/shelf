@@ -5,7 +5,7 @@ description = "Food supplier discovery service for RU/BY/KZ (FastAPI + Postgres 
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Proprietary" }
-authors = [{ name = "Goulash.tech" }]
+authors = [{ name = "Shelfsense.tech" }]
 
 dependencies = [
   # ---- web ----

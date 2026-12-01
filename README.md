@@ -43,8 +43,8 @@ Compose services: `api`, `worker`, `scheduler`, `postgres`, `redis`, `frontend` 
 ```bash
 cp .env.example .env          # fill OPENROUTER_API_KEY, JWT_SECRET, etc.
 docker compose up --build
-# API:      http://localhost:8000/docs
-# Frontend: http://localhost:3000
+# API:      http://localhost:8500/docs
+# Frontend: http://localhost:8501
 ```
 
 Seed the curated dataset:

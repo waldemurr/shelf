@@ -9,8 +9,8 @@ class Settings(BaseSettings):
 
     POSTGRES_HOST: str = "postgres"
     POSTGRES_PORT: int = 5432
-    POSTGRES_DB: str = "goulash"
-    POSTGRES_USER: str = "goulash"
+    POSTGRES_DB: str = "shelfsense"
+    POSTGRES_USER: str = "shelfsense"
     POSTGRES_PASSWORD: str = "change_me"
 
     REDIS_URL: str = "redis://redis:6379/0"
@@ -26,13 +26,13 @@ class Settings(BaseSettings):
     OPENROUTER_MODEL_RATIONALE: str = "openrouter/auto"
     OPENROUTER_MODEL_AGENT: str = "openrouter/auto"
     OPENROUTER_HTTP_REFERER: str = "http://localhost:3000"
-    OPENROUTER_APP_TITLE: str = "Goulash Supplier Discovery"
+    OPENROUTER_APP_TITLE: str = "shelfsense Supplier Discovery"
 
     FETCHER_DEFAULT: str = "http"
     ENABLE_CAMOUFOX: bool = False
     CRAWL_MAX_CONCURRENCY: int = 4
     CRAWL_PER_DOMAIN_RPS: float = 0.5
-    USER_AGENT: str = "GoulashBot/0.1"
+    USER_AGENT: str = "shelfsenseBot/0.1"
 
     DISCOVER_MAX_URLS_PER_RUN: int = 20
     DISCOVER_MAX_DEPTH: int = 1
