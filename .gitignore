@@ -173,6 +173,7 @@ cython_debug/
 *.txt
 *.json
 !test/golden_*.json
+!frontend/package-lock.json
 *.csv
 *.xlsx
 *.xls
