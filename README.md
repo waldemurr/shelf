@@ -130,4 +130,4 @@ Adapter fixture tests + API happy-path contract tests.
 
 ## License
 
-Internal / test-task deliverable.
+MIT
