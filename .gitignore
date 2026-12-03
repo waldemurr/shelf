@@ -240,3 +240,4 @@ openclaw-workspace-state.json
 # Memory files
 MEMORY.md
 memory/
+node_modules/

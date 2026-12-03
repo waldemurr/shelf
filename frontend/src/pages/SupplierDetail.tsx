@@ -1,0 +1,163 @@
+import { Link, useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { fetchSupplier } from "../api";
+import { Spinner } from "../components/Spinner";
+import { CompletenessBadge } from "../components/badges";
+import { asText, formatPlace, formatPrice } from "../format";
+
+/** Manager task #2: evaluate one supplier — contacts, price, MOQ, terms. */
+export default function SupplierDetail() {
+  const { id } = useParams();
+  const { t, i18n } = useTranslation();
+
+  const { data, isPending, isError, isSuccess } = useQuery({
+    queryKey: ["supplier", id],
+    queryFn: () => fetchSupplier(id!),
+    enabled: !!id,
+  });
+
+  if (isPending) {
+    return (
+      <div className="flex justify-center py-16">
+        <Spinner />
+      </div>
+    );
+  }
+
+  if (isError || !isSuccess) {
+    return (
+      <div className="space-y-4">
+        <Link to="/" className="text-sm text-slate-500 hover:underline">
+          {t("supplier.back")}
+        </Link>
+        <div className="card p-12 text-center text-sm text-slate-500">{t("supplier.notFound")}</div>
+      </div>
+    );
+  }
+
+  const s = data;
+  const price = formatPrice(s, i18n.language);
+  const place = formatPlace(s);
+  const certEntries =
+    s.certificates && Object.keys(s.certificates).length > 0 ? Object.entries(s.certificates) : [];
+
+  return (
+    <div className="space-y-4">
+      <Link to="/" className="text-sm text-slate-500 hover:underline">
+        {t("supplier.back")}
+      </Link>
+
+      <div className="card p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h1 className="text-xl font-bold">{s.name}</h1>
+            {place && <div className="mt-1 text-sm text-slate-500">{place}</div>}
+          </div>
+          <CompletenessBadge value={s.data_completeness} title={t("supplier.completeness")} />
+        </div>
+        {s.description && (
+          <p className="mt-3 whitespace-pre-line text-sm text-slate-700">{s.description}</p>
+        )}
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <div className="card space-y-4 p-5">
+          <div>
+            <div className="text-xs uppercase tracking-wide text-slate-400">
+              {t("supplier.price")}
+            </div>
+            <div className="mt-1 text-lg font-semibold text-sky-700">{price ?? "—"}</div>
+          </div>
+          <div>
+            <div className="text-xs uppercase tracking-wide text-slate-400">
+              {t("supplier.moq")}
+            </div>
+            <div className="mt-1 text-sm text-slate-700">{s.moq_text ?? "—"}</div>
+          </div>
+          <div>
+            <div className="text-xs uppercase tracking-wide text-slate-400">
+              {t("supplier.website")}
+            </div>
+            {s.website ? (
+              <a
+                href={s.website.startsWith("http") ? s.website : `https://${s.website}`}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 block truncate text-sm text-sky-700 hover:underline"
+              >
+                {s.website}
+              </a>
+            ) : (
+              <div className="mt-1 text-sm text-slate-400">—</div>
+            )}
+          </div>
+          {s.source_url && (
+            <div>
+              <div className="text-xs uppercase tracking-wide text-slate-400">
+                {t("supplier.source")}
+              </div>
+              <a
+                href={s.source_url}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 block truncate text-sm text-sky-700 hover:underline"
+              >
+                {s.source_url}
+              </a>
+            </div>
+          )}
+        </div>
+
+        <div className="card space-y-5 p-5 md:col-span-2">
+          <div>
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">
+              {t("supplier.contacts")}
+            </h2>
+            {s.contacts.length === 0 ? (
+              <div className="mt-2 text-sm text-slate-500">{t("supplier.noContacts")}</div>
+            ) : (
+              <ul className="mt-2 space-y-2">
+                {s.contacts.map((c, i) => (
+                  <li key={i} className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="badge bg-slate-100 text-slate-600">{c.type}</span>
+                    <span className="font-medium text-slate-800">{c.value}</span>
+                    {c.is_verified && (
+                      <span className="badge bg-emerald-50 text-emerald-700">
+                        ✓ {t("supplier.verified")}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {certEntries.length > 0 && (
+            <div>
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">
+                {t("supplier.certificates")}
+              </h2>
+              <ul className="mt-2 space-y-1 text-sm text-slate-700">
+                {certEntries.map(([k, v]) => (
+                  <li key={k}>
+                    <span className="font-medium">{k}:</span> {asText(v)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div>
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">
+              {t("supplier.deliveryTerms")}
+            </h2>
+            <p className="mt-2 whitespace-pre-line text-sm text-slate-700">
+              {s.delivery_terms ?? "—"}
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

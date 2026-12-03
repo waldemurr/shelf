@@ -1,0 +1,117 @@
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { Navigate, useLocation } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { apiErrorText } from "../api";
+import { useAuth } from "../auth";
+import { Spinner } from "../components/Spinner";
+
+/** Manager task #0: sign in / sign up. Discovery and the assistant are gated. */
+export default function Auth() {
+  const { t } = useTranslation();
+  const { token, login, register } = useAuth();
+  const location = useLocation();
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? "/";
+
+  if (token) return <Navigate to={from} replace />;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (mode === "login") await login(email.trim(), password);
+      else await register(email.trim(), password);
+    } catch (err) {
+      const fallback = mode === "login" ? t("auth.invalidCreds") : t("auth.registerFailed");
+      setError(apiErrorText(err, fallback));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const tabCls = (active: boolean) =>
+    `flex-1 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+      active ? "bg-sky-600 text-white" : "text-slate-600 hover:bg-slate-100"
+    }`;
+
+  return (
+    <div className="mx-auto mt-8 max-w-sm space-y-4">
+      <div className="flex gap-1 rounded-xl bg-slate-100 p-1">
+        <button type="button" className={tabCls(mode === "login")} onClick={() => setMode("login")}>
+          {t("auth.loginTab")}
+        </button>
+        <button
+          type="button"
+          className={tabCls(mode === "register")}
+          onClick={() => setMode("register")}
+        >
+          {t("auth.registerTab")}
+        </button>
+      </div>
+
+      <form onSubmit={submit} className="card space-y-3 p-5">
+        <h1 className="text-lg font-bold">
+          {mode === "login" ? t("auth.loginTitle") : t("auth.registerTitle")}
+        </h1>
+        <div>
+          <label htmlFor="auth-email" className="mb-1 block text-xs font-medium text-slate-500">
+            {t("common.email")}
+          </label>
+          <input
+            id="auth-email"
+            type="email"
+            className="input"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="email"
+            required
+          />
+        </div>
+        <div>
+          <label htmlFor="auth-password" className="mb-1 block text-xs font-medium text-slate-500">
+            {t("common.password")}
+          </label>
+          <input
+            id="auth-password"
+            type="password"
+            className="input"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
+            minLength={8}
+            required
+          />
+        </div>
+        {error && (
+          <div className="text-sm text-red-600" role="alert">
+            {error}
+          </div>
+        )}
+        <button type="submit" className="btn-primary w-full" disabled={busy}>
+          {busy && <Spinner className="h-3.5 w-3.5 border-white/40 border-t-white" />}
+          {mode === "login" ? t("auth.submitLogin") : t("auth.submitRegister")}
+        </button>
+        <button
+          type="button"
+          className="w-full text-center text-xs text-slate-500 hover:text-sky-700"
+          onClick={() => {
+            setMode(mode === "login" ? "register" : "login");
+            setError(null);
+          }}
+        >
+          {mode === "login" ? t("auth.switchToRegister") : t("auth.switchToLogin")}
+        </button>
+      </form>
+
+      <p className="text-center text-xs text-slate-400">{t("auth.hint")}</p>
+    </div>
+  );
+}

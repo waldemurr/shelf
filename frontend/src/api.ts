@@ -1,0 +1,120 @@
+import axios from "axios";
+import type { DiscoverRun, Me, Paged, SupplierCard, SupplierDetail } from "./types";
+
+export const TOKEN_KEY = "shelfsense.token";
+export const RUNS_KEY = "shelfsense.runs";
+export const LOCALE_KEY = "locale";
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string | null): void {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+export const api = axios.create({ baseURL: "/api" });
+
+api.interceptors.request.use((config) => {
+  const token = getToken();
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
+});
+
+// A dropped/invalid token falls back to anonymous mode. /auth/login itself
+// returns 401 on bad credentials and must keep them (the Auth page surfaces it).
+api.interceptors.response.use(
+  (res) => res,
+  (error) => {
+    if (
+      error?.response?.status === 401 &&
+      !String(error?.config?.url ?? "").startsWith("/auth/")
+    ) {
+      setToken(null);
+    }
+    return Promise.reject(error);
+  },
+);
+
+/** Human-readable message from an axios error; falls back to a UI string. */
+export function apiErrorText(e: unknown, fallback = "error"): string {
+  const detail = (e as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+  if (typeof detail === "string" && detail) return detail;
+  return fallback;
+}
+
+// --- auth ---
+
+/** OAuth2 password flow: the backend expects username/password form fields. */
+export async function loginRequest(email: string, password: string): Promise<string> {
+  const form = new URLSearchParams({ username: email, password });
+  const { data } = await api.post<{ access_token: string }>("/auth/login", form, {
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+  });
+  return data.access_token;
+}
+
+export async function registerRequest(email: string, password: string, locale: string): Promise<string> {
+  const { data } = await api.post<{ access_token: string }>("/auth/register", {
+    email,
+    password,
+    locale,
+  });
+  return data.access_token;
+}
+
+export async function fetchMe(): Promise<Me> {
+  const { data } = await api.get<Me>("/account/me");
+  return data;
+}
+
+// --- suppliers ---
+
+export type SearchParams = {
+  q?: string;
+  category?: string;
+  region?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export async function searchSuppliers(params: SearchParams): Promise<Paged<SupplierCard>> {
+  const { data } = await api.get<Paged<SupplierCard>>("/suppliers", {
+    params: {
+      q: params.q || undefined,
+      category: params.category || undefined,
+      region: params.region || undefined,
+      page: params.page,
+      page_size: params.pageSize,
+    },
+  });
+  return data;
+}
+
+export async function fetchSupplier(id: string): Promise<SupplierDetail> {
+  const { data } = await api.get<SupplierDetail>(`/suppliers/${id}`);
+  return data;
+}
+
+// --- discover ---
+
+export async function startDiscover(query: string, region?: string): Promise<DiscoverRun> {
+  const { data } = await api.post<{ run_id: string; status: DiscoverRun["status"] }>("/discover", {
+    query,
+    region: region || null,
+  });
+  return { run_id: data.run_id, status: data.status, sources_found: 0, suppliers_found: 0 };
+}
+
+export async function fetchDiscoverRun(runId: string): Promise<DiscoverRun> {
+  const { data } = await api.get<DiscoverRun>(`/discover/${runId}`);
+  return data;
+}
+
+// --- agent ---
+
+export async function askAgent(query: string): Promise<string> {
+  const { data } = await api.post<{ answer: string }>("/agent/ask", { query });
+  return data.answer;
+}
