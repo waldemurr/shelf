@@ -31,17 +31,14 @@ findings:
   kind: bug
   title: API cannot start — imports reference modules that do not exist (deps, db/session, 5 
     routers)
-  evidence: |
-    main.py:1-6 imports routers account, admin, agent, feed, auth — none of these files exist
-    under backend/app/api/routers/ (only discover.py, suppliers.py, empty __init__.py).
-    discover.py:6 imports app.db.session (missing) and app.api.deps (missing); suppliers.py,
-    workers/discovery.py etc. import the same missing modules.
-    Reproduced on main@3c36cc1:
-      uv run python -c "import backend.app.main"
-      -> ModuleNotFoundError: No module named 'app.db.session' (backend/app/db/session.py absent)
+  evidence: "main.py:1-6 imports routers account, admin, agent, feed, auth — none of these files exist
+    under backend/app/api/routers/ (only discover.py, suppliers.py, empty __init__.py). discover.py:6
+    imports app.db.session (missing) and app.api.deps (missing); suppliers.py, workers/discovery.py etc.
+    import the same missing modules. Reproduced on main@3c36cc1: uv run python -c \"import backend.app.main\"\
+    \ -> ModuleNotFoundError: No module named 'app.db.session' (backend/app/db/session.py absent)"
   status: fix-proposed
   fix_commit: cbc4a1f
-  test: 'PYTHONPATH=backend uv run python -c ''import app.main; import backend.app.main'''
+  test: PYTHONPATH=backend uv run python -c 'import app.main; import backend.app.main'
   found_by: auditor
   found_at: 2026-12-01
 
@@ -51,20 +48,18 @@ findings:
   kind: bug
   title: re-crawl of the same supplier raises IntegrityError — duplicate insert into composite-PK 
     supplier_categories
-  evidence: |
-    backend/app/workers/pipeline.py:66 adds SupplierCategory(supplier_id, category_id) unconditionally,
-    while models.py:49-52 declares (supplier_id, category_id) as a composite PRIMARY KEY. The second
-    crawl of the same supplier page (scheduler re-enqueues every crawl_interval, scheduler.py:25)
-    flushes an identical pair and raises IntegrityError, failing the enrich job.
-    Reproduce: docker compose up -d postgres && uv run python scripts/repro_recrawl.py
-    (call upsert_supplier_from_extraction twice with the same data dict; second call raises
-    sqlalchemy.exc.IntegrityError on supplier_categories_pkey). Static confirmation: PK in
-    models.py:51-52, unconditional insert in pipeline.py:61-66. Repro script not yet run in audit
-    env (no local Postgres); schema-level defect is deterministic.
+  evidence: 'backend/app/workers/pipeline.py:66 adds SupplierCategory(supplier_id, category_id) unconditionally,
+    while models.py:49-52 declares (supplier_id, category_id) as a composite PRIMARY KEY. The second crawl
+    of the same supplier page (scheduler re-enqueues every crawl_interval, scheduler.py:25) flushes an
+    identical pair and raises IntegrityError, failing the enrich job. Reproduce: docker compose up -d
+    postgres && uv run python scripts/repro_recrawl.py (call upsert_supplier_from_extraction twice with
+    the same data dict; second call raises sqlalchemy.exc.IntegrityError on supplier_categories_pkey).
+    Static confirmation: PK in models.py:51-52, unconditional insert in pipeline.py:61-66. Repro script
+    not yet run in audit env (no local Postgres); schema-level defect is deterministic.'
   status: fix-proposed
   fix_commit: 9001299
-  test: 'docker compose up -d postgres && POSTGRES_HOST=localhost uv run python scripts/repro_recrawl.py
-    (passed on fix branch, stacked on cbc4a1f)'
+  test: docker compose up -d postgres && POSTGRES_HOST=localhost uv run python 
+    scripts/repro_recrawl.py (passed on fix branch, stacked on cbc4a1f)
   found_by: auditor
   found_at: 2026-12-01
 
@@ -74,18 +69,16 @@ findings:
   kind: bug
   title: scheduler backpressure never triggers — queue.lag reads a per-job zcard key arq does not 
     use
-  evidence: |
-    redis_arq.py:48 computes lag as zcard("arq:queue:" + job_name), but arq enqueues all jobs into
-    one sorted set named by arq.constants.default_queue_name.
-    Reproduced on main@3c36cc1:
-      uv run python -c "from arq.constants import default_queue_name; print(default_queue_name)"
-      -> 'arq:queue'
-    So zcard("arq:queue:job_crawl") is always 0, lag() always returns 0, and the
-    QUEUE_LAG_PAUSE_THRESHOLD check in workers/scheduler.py:22-24 can never fire.
+  evidence: "redis_arq.py:48 computes lag as zcard(\"arq:queue:\" + job_name), but arq enqueues all jobs
+    into one sorted set named by arq.constants.default_queue_name. Reproduced on main@3c36cc1: uv run
+    python -c \"from arq.constants import default_queue_name; print(default_queue_name)\" -> 'arq:queue'
+    So zcard(\"arq:queue:job_crawl\") is always 0, lag() always returns 0, and the QUEUE_LAG_PAUSE_THRESHOLD
+    check in workers/scheduler.py:22-24 can never fire."
   status: fix-proposed
   fix_commit: 9b59089
-  test: 'PYTHONPATH=backend uv run python -c ''from arq.constants import default_queue_name; import app.queue.redis_arq
-    as m, inspect; assert default_queue_name in inspect.getsource(m.RedisArqQueue.lag)'''
+  test: PYTHONPATH=backend uv run python -c 'from arq.constants import default_queue_name; import 
+    app.queue.redis_arq as m, inspect; assert default_queue_name in 
+    inspect.getsource(m.RedisArqQueue.lag)'
   found_by: auditor
   found_at: 2026-12-01
 
@@ -94,18 +87,15 @@ findings:
   severity: high
   kind: tooling
   title: compose stack cannot start — postgres service reads unset POSTGRES_* vars, no .env
-  evidence: |
-    docker-compose.yml:6-8 uses ${POSTGRES_DB}/${POSTGRES_USER}/${POSTGRES_PASSWORD}; the postgres
-    service has no env_file, and repo contains only .env.example. With empty POSTGRES_PASSWORD the
-    postgres image refuses initdb, and healthcheck pg_isready -U "" -d "" fails.
-    Reproduced on main@3c36cc1:
-      docker compose ps
-      -> warnings: The "POSTGRES_DB"/"POSTGRES_USER"/"POSTGRES_PASSWORD" variable is not set.
-      Defaulting to a blank string.
+  evidence: "docker-compose.yml:6-8 uses ${POSTGRES_DB}/${POSTGRES_USER}/${POSTGRES_PASSWORD}; the postgres
+    service has no env_file, and repo contains only .env.example. With empty POSTGRES_PASSWORD the postgres
+    image refuses initdb, and healthcheck pg_isready -U \"\" -d \"\" fails. Reproduced on main@3c36cc1:
+    docker compose ps -> warnings: The \"POSTGRES_DB\"/\"POSTGRES_USER\"/\"POSTGRES_PASSWORD\" variable
+    is not set. Defaulting to a blank string."
   status: fix-proposed
   fix_commit: 09fd158
-  test: 'docker compose config 2>&1 | grep -c ''variable is not set'' -> 0; docker compose up -d postgres
-    -> healthy'
+  test: docker compose config 2>&1 | grep -c 'variable is not set' -> 0; docker compose up -d 
+    postgres -> healthy
   found_by: auditor
   found_at: 2026-12-01
 
@@ -114,16 +104,15 @@ findings:
   severity: medium
   kind: security
   title: IDOR — GET /discover/{run_id} returns any user's discovery run, no ownership check
-  evidence: |
-    discover.py:26-29 loads DiscoveryRun by id only (db.get) and never compares run.user_id to the
-    authenticated user. Any logged-in user can read another user's run id/query/region and counts.
-    Reproduce: register users A and B, POST /discover as A, then GET /discover/{run_id} as B —
-    returns 200 with A's run (expected 404). Endpoint exists and is routed via main.py:21; check is
-    absent from the handler body.
+  evidence: 'discover.py:26-29 loads DiscoveryRun by id only (db.get) and never compares run.user_id to
+    the authenticated user. Any logged-in user can read another user''s run id/query/region and counts.
+    Reproduce: register users A and B, POST /discover as A, then GET /discover/{run_id} as B — returns
+    200 with A''s run (expected 404). Endpoint exists and is routed via main.py:21; check is absent from
+    the handler body.'
   status: fix-proposed
   fix_commit: 3c564fd
-  test: 'POSTGRES_HOST=localhost REDIS_URL=redis://localhost:6379/0 uv run python scripts/repro_idor.py
-    (404 as user B; asserted 200 pre-fix)'
+  test: POSTGRES_HOST=localhost REDIS_URL=redis://localhost:6379/0 uv run python 
+    scripts/repro_idor.py (404 as user B; asserted 200 pre-fix)
   found_by: auditor
   found_at: 2026-12-01
 
@@ -132,18 +121,16 @@ findings:
   severity: medium
   kind: bug
   title: seed script duplicates supplier contacts on every rerun despite "idempotent" docstring
-  evidence: |
-    seed.py:1 claims idempotency, and suppliers are deduped by normalized_name (seed.py:33-36), but
-    contacts are appended unconditionally on every run (seed.py:49-52) with no uniqueness guard in
-    models or code — each rerun adds another phone/email row per supplier. Same pattern in
-    workers/pipeline.py:55-58 for crawled pages.
-    Reproduce: run scripts/seed.py twice against a bootstrapped DB, then
-    select count(*) from supplier_contacts group by supplier_id — counts double after run 2.
-    Not executed in audit env (no Postgres); deterministic from code path.
+  evidence: 'seed.py:1 claims idempotency, and suppliers are deduped by normalized_name (seed.py:33-36),
+    but contacts are appended unconditionally on every run (seed.py:49-52) with no uniqueness guard in
+    models or code — each rerun adds another phone/email row per supplier. Same pattern in workers/pipeline.py:55-58
+    for crawled pages. Reproduce: run scripts/seed.py twice against a bootstrapped DB, then select count(*)
+    from supplier_contacts group by supplier_id — counts double after run 2. Not executed in audit env
+    (no Postgres); deterministic from code path.'
   status: fix-proposed
   fix_commit: 70df999
-  test: 'run scripts/seed.py twice, then select count(*) from supplier_contacts group by supplier_id (counts
-    stable after run 2)'
+  test: run scripts/seed.py twice, then select count(*) from supplier_contacts group by supplier_id 
+    (counts stable after run 2)
   found_by: auditor
   found_at: 2026-12-01
 
@@ -152,16 +139,15 @@ findings:
   severity: low
   kind: dead-code
   title: chat_json ignores its schema argument — both response_format branches are identical
-  evidence: |
-    openrouter.py:20: response_format={"type": "json_object"} if schema is None else {"type": "json_object"}
-    — the ternary has the same value on both sides and schema is never sent to the model. Callers
-    (tasks.py:42, discovery.py:53) never pass it, so extraction relies only on prose prompts.
-    Reproduce: uv run python -c "import ast; src=open('backend/app/ai/openrouter.py').read();
-    assert 'json_object\"} if schema' in src" and inspect line 20 — both branches identical.
+  evidence: 'openrouter.py:20: response_format={"type": "json_object"} if schema is None else {"type":
+    "json_object"} — the ternary has the same value on both sides and schema is never sent to the model.
+    Callers (tasks.py:42, discovery.py:53) never pass it, so extraction relies only on prose prompts.
+    Reproduce: uv run python -c "import ast; src=open(''backend/app/ai/openrouter.py'').read(); assert
+    ''json_object\"} if schema'' in src" and inspect line 20 — both branches identical.'
   status: fix-proposed
   fix_commit: f9235be
-  test: 'uv run python -c "import ast; src=open(''backend/app/ai/openrouter.py'').read(); assert ''json_schema''
-    in src and ''json_object\"} if schema'' not in src"'
+  test: uv run python -c "import ast; src=open('backend/app/ai/openrouter.py').read(); assert 
+    'json_schema' in src and 'json_object\"} if schema' not in src"
   found_by: auditor
   found_at: 2026-12-01
 
@@ -171,15 +157,61 @@ findings:
   kind: perf
   title: list endpoint runs a SELECT COUNT over the joined query and commits a SearchEvent on every 
     GET
-  evidence: |
-    suppliers.py:33 builds count() from stmt.subquery() including the category joins, and every
-    list request writes + commits a SearchEvent row (suppliers.py:39-41) inside a GET — write
-    amplification on the hottest read path, and unauthenticated traffic inflates search_events.
-    Reproduce: uv run python -c "import ast,sys" — or observe that GET /suppliers?q=x issues
-    2 queries + 1 INSERT per call (visible in SQL echo once app boots; also statically: lines 33, 39-41).
+  evidence: 'suppliers.py:33 builds count() from stmt.subquery() including the category joins, and every
+    list request writes + commits a SearchEvent row (suppliers.py:39-41) inside a GET — write amplification
+    on the hottest read path, and unauthenticated traffic inflates search_events. Reproduce: uv run python
+    -c "import ast,sys" — or observe that GET /suppliers?q=x issues 2 queries + 1 INSERT per call (visible
+    in SQL echo once app boots; also statically: lines 33, 39-41).'
   status: open
   found_by: auditor
   found_at: 2026-12-01
+
+- id: Q-009
+  module: docker-compose.yml
+  severity: high
+  kind: bug
+  title: api container crashloop — postgres publish port var leaks into app connection port and no 
+    alembic migrations exist
+  evidence: "Reproduction on main@0182168 + uncommitted working tree: 1. docker ps -> shelf_sense-api-1
+    Exited (1); worker/scheduler up but failing work. 2. docker logs shelf_sense-api-1 -> `alembic upgrade
+    head` fails: ConnectionRefusedError: [Errno 111] Connect call failed ('172.25.0.2', 8500) 3. docker
+    exec shelf_sense-postgres-1 psql -U shelfsense -d shelfsense -c '\\dt' -> only empty alembic_version
+    table; no users table. 4. backend/alembic/versions/ is empty — no migration files. 5. After port fix,
+    POST /auth/register would still fail: relation \"users\" does not exist. Root causes: a) docker-compose.yml
+    maps postgres as \"${POSTGRES_PORT:-8500}:${POSTGRES_PORT:-8500}\". POSTGRES_PORT in .env is the host
+    publish port, but env_file injects it into the api/worker/scheduler containers where app/core/config.py
+    uses it as the in-network connection port -> containers dial postgres:8500 instead of postgres:5432.
+    Committed version was \"${POSTGRES_PORT:-8500}:5432\"; even that leaks the publish var into the app
+    via env_file, so the publish variable must be renamed. b) No Alembic migration exists for Base.metadata,
+    so `alembic upgrade head` creates no schema and auth/register fails on missing tables. Verified by:
+    curl -s -X POST http://localhost:8502/auth/register -d '{\"email\":\"t@t.ru\",\"password\":\"secret123\"\
+    }' returns connection error / 500 while the api container is down."
+  status: fix-proposed
+  fix_commit: 2f2b3a62
+  test: 'docker compose up -d --build && docker logs shelf_sense-api-1 (clean uvicorn startup); curl -s
+    -X POST http://localhost:8502/auth/register -H ''Content-Type: application/json'' -d ''{"email":"t@t.ru","password":"secret123"}''
+    -> 201'
+  found_by: fixer-20261207
+  found_at: 2026-12-07
+
+- id: Q-010
+  module: backend/requirements.txt
+  severity: high
+  kind: bug
+  title: passlib 1.7.4 + bcrypt>=4.1 crash — POST /auth/register returns 500 on backend load
+  evidence: "Reproduction on working tree after api container was brought up (postgres port fix, initial
+    migration applied): curl -s -X POST http://localhost:8502/auth/register -H 'Content-Type: application/json'
+    \\ -d '{\"email\":\"t@t.ru\",\"password\":\"secret123\"}' -> 500 Internal Server Error docker logs
+    shelf_sense-api-1 shows passlib bcrypt backend load failing inside detect_wrap_bug with `ValueError:
+    password cannot be longer than 72 bytes, truncate manually if necessary`. Known incompatibility: passlib
+    1.7.4 expects bcrypt <4.1 (which still silently truncates); requirements.txt had `passlib[bcrypt]==1.7.*`
+    with no upper bound on bcrypt. Fix: pin bcrypt==4.0.1 next to passlib in backend/requirements.txt."
+  status: fix-proposed
+  fix_commit: 2f2b3a62
+  test: 'curl -s -X POST http://localhost:8502/auth/register -H ''Content-Type: application/json'' -d
+    ''{"email":"t@t.ru","password":"secret123"}'' -> 201; repeat -> 409'
+  found_by: fixer-20261207
+  found_at: 2026-12-07
 
 hypotheses:
 - module: backend/app/workers/discovery.py
