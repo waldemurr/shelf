@@ -1,11 +1,12 @@
 from __future__ import annotations
-from fastapi import APIRouter, Depends
+
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai import openrouter
+from app.ai.agent import run_agent
+from app.ai.client import LLMError
 from app.api.deps import get_current_user
-from app.core.config import settings
 from app.db.models import User
 from app.db.session import get_db
 
@@ -22,9 +23,7 @@ async def ask(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
-    answer = await openrouter.chat_text(
-        settings.OPENROUTER_MODEL_AGENT,
-        "You are a food-supplier discovery assistant. Answer concisely.",
-        body.query,
-    )
-    return {"answer": answer}
+    try:
+        return await run_agent(db, body.query)
+    except LLMError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e

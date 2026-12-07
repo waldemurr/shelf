@@ -19,14 +19,22 @@ class Settings(BaseSettings):
     JWT_ACCESS_TTL_MIN: int = 60
     JWT_REFRESH_TTL_DAYS: int = 30
 
-    OPENROUTER_API_KEY: str = ""
-    OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
-    OPENROUTER_MODEL_EXTRACT: str = "openrouter/auto"
-    OPENROUTER_MODEL_CLASSIFY: str = "openrouter/auto"
-    OPENROUTER_MODEL_RATIONALE: str = "openrouter/auto"
-    OPENROUTER_MODEL_AGENT: str = "openrouter/auto"
-    OPENROUTER_HTTP_REFERER: str = "http://localhost:3000"
-    OPENROUTER_APP_TITLE: str = "shelfsense Supplier Discovery"
+    # ---- LLM provider (any OpenAI-compatible Chat Completions endpoint) ----
+    # Required: base URL + API key (dummy ok for local servers) + model name.
+    LLM_BASE_URL: str = ""  # e.g. https://openrouter.ai/api/v1, http://localhost:8006/v1
+    LLM_API_KEY: str = ""
+    LLM_MODEL: str = ""
+    # Optional per-task overrides; each falls back to LLM_MODEL.
+    LLM_MODEL_EXTRACTION: str = ""
+    LLM_MODEL_CLASSIFIER: str = ""
+    LLM_MODEL_RATIONALE: str = ""
+    LLM_MODEL_AGENT: str = ""
+    # Optional tuning.
+    LLM_TIMEOUT_SECONDS: int = 120
+    LLM_MAX_RETRIES: int = 2
+    # auto | true | false — manual capability override for servers that lie.
+    LLM_SUPPORTS_TOOLS: str = "auto"
+    LLM_SUPPORTS_JSON_SCHEMA: str = "auto"
 
     FETCHER_DEFAULT: str = "http"
     ENABLE_CAMOUFOX: bool = False

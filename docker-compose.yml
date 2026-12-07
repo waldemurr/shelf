@@ -42,6 +42,8 @@ services:
              uvicorn app.main:app --host 0.0.0.0 --port 8000"
     ports:
       - "${API_PORT:-8502}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # lets containers reach LLMs on the host
 
   worker:
     build:
@@ -53,6 +55,8 @@ services:
       redis:
         condition: service_healthy
     command: [ "arq", "app.workers.settings.WorkerSettings" ]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # lets containers reach LLMs on the host
 
   scheduler:
     build:
@@ -64,6 +68,8 @@ services:
       redis:
         condition: service_healthy
     command: [ "python", "-m", "app.workers.scheduler" ]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # lets containers reach LLMs on the host
 
   frontend:
     build:

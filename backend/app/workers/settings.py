@@ -1,8 +1,18 @@
 from __future__ import annotations
+import logging
+
 from arq.connections import RedisSettings
 from app.core.config import settings
 from app.workers.tasks import (
     job_crawl, job_crawl_result, job_enrich, job_discover, job_index, job_dlq,
+)
+
+# arq's CLI installs its own dictConfig that leaves non-arq loggers at WARNING;
+# surface the app's INFO stage logs (LLM/discovery traces) explicitly.
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    force=True,
 )
 
 class WorkerSettings:

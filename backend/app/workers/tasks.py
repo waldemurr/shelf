@@ -6,8 +6,8 @@ from app.db.models import Source, CrawlJob, DiscoveryRun, Supplier
 from app.fetchers.http import HttpFetcher
 from app.fetchers.camoufox import CamoufoxFetcher
 from app.core.config import settings
-from app.ai import openrouter
-from app.ai.prompts import EXTRACT_SYSTEM, EXTRACT_SCHEMA, CLASSIFY_SYSTEM, RATIONALE_SYSTEM
+from app.ai.client import llm
+from app.ai.prompts import EXTRACT_SYSTEM, EXTRACT_SCHEMA
 from app.workers.pipeline import upsert_supplier_from_extraction, register_discovered_source
 
 logger = logging.getLogger(__name__)
@@ -38,14 +38,24 @@ async def job_crawl_result(ctx, payload: dict):
 async def job_enrich(ctx, payload: dict):
     url = payload["url"]
     html = payload["html"]
+    model = settings.LLM_MODEL_EXTRACTION or settings.LLM_MODEL
+    logger.info("enrich: stage=extract url=%s provider=%s model=%s html_chars=%d",
+                url, settings.LLM_BASE_URL, model, len(html))
     user_prompt = f"URL: {url}\n\nExtract per schema:\n{EXTRACT_SCHEMA}\n\nPAGE TEXT:\n{html[:12000]}"
-    data = await openrouter.chat_json(settings.OPENROUTER_MODEL_EXTRACT, EXTRACT_SYSTEM, user_prompt)
-    if not data or not data.get("is_supplier_page", True):
-        logger.info("enrich: not a supplier page", extra={"url": url})
+    result = await llm.chat_json("extraction", EXTRACT_SYSTEM, user_prompt, schema=EXTRACT_SCHEMA)
+    if not result.ok:
+        logger.error("enrich: extraction unusable url=%s mode=%s err=%s", url, result.mode, result.error)
+        return {"ok": False}
+    data = result.data
+    if not data.get("is_supplier_page", True):
+        logger.info("enrich: not a supplier page url=%s confidence=%s",
+                    url, data.get("confidence"))
         return {"ok": False}
     async with SessionLocal() as db:
         await upsert_supplier_from_extraction(db, data, source_url=url)
         await db.commit()
+    logger.info("enrich: upserted supplier name=%r url=%s fields=%d",
+                data.get("name"), url, sum(1 for v in data.values() if v))
     return {"ok": True}
 
 async def job_discover(ctx, payload: dict):

@@ -31,7 +31,7 @@ Vite+React SPA  ──REST──▶  FastAPI  ──▶  Postgres (search: pg_tr
                               │
                               ├──▶  Redis + arq  ──▶  arq worker  ──▶  Fetcher (httpx/camoufox)
                               │                                       └─ per-source adapters
-                              └──▶  OpenRouter (extraction · discovery classifier · rationale · agent)
+                              └──▶  LLM (any OpenAI-compatible endpoint: extraction · classifier · rationale · agent)
 ```
 
 Compose services: `api`, `worker`, `scheduler`, `postgres`, `redis`, `frontend` (nginx).
@@ -41,7 +41,7 @@ Compose services: `api`, `worker`, `scheduler`, `postgres`, `redis`, `frontend` 
 ## Quick start
 
 ```bash
-cp .env.example .env          # fill OPENROUTER_API_KEY, JWT_SECRET, etc.
+cp .env.example .env          # fill LLM_BASE_URL / LLM_API_KEY / LLM_MODEL, JWT_SECRET, etc.
 docker compose up --build
 # API:      http://localhost:8500/docs
 # Frontend: http://localhost:8501
@@ -52,6 +52,66 @@ Seed the curated dataset:
 ```bash
 docker compose exec api python -m app.scripts.seed
 ```
+
+---
+
+## LLM providers
+
+The LLM is an external dependency behind a single generic client. **Provider choice is pure
+configuration**: if you can `curl` `<LLM_BASE_URL>/chat/completions` with
+`Authorization: Bearer <LLM_API_KEY>` and get an OpenAI-shaped response, the app works against it.
+
+Required env (see `.env.example` for more):
+
+```
+LLM_BASE_URL=...    # https://openrouter.ai/api/v1 | https://api.openai.com/v1 | http://localhost:8006/v1 | http://ollama:11434/v1
+LLM_API_KEY=...     # any non-empty string for local/no-auth servers
+LLM_MODEL=...       # default model for all tasks (per-task overrides: LLM_MODEL_EXTRACTION, _CLASSIFIER, _RATIONALE, _AGENT)
+```
+
+**Docker networking caveat:** containers cannot reach the host's `localhost`.
+- Provider in the compose network → use its service name: `LLM_BASE_URL=http://ollama:11434/v1`.
+- Provider on the host (e.g. llama.cpp) → compose already sets
+  `extra_hosts: ["host.docker.internal:host-gateway"]` on `api`/`worker`/`scheduler`; use
+  `LLM_BASE_URL=http://host.docker.internal:8006/v1`.
+
+**Capability probing:** at startup (lazily, cached, non-fatal) the client probes the endpoint
+and logs one line: `LLM provider ready: base_url=… model=… json=json_schema tools=true`.
+Override flaky servers with `LLM_SUPPORTS_TOOLS` / `LLM_SUPPORTS_JSON_SCHEMA` (`auto|true|false`).
+
+**Graceful degradation:** structured output prefers `json_schema` → `json_object` → plain text
+with a strict JSON instruction, parsed by a tolerant extractor. The agent uses native
+tool-calling when available, otherwise a JSON action fallback (the response flags
+`tool_mode: "json_fallback"`). The agent stays read-only either way. Errors are typed
+(auth / rate-limit / server / timeout / malformed); only transient ones are retried.
+
+### Local model quick start (llama.cpp)
+
+```bash
+# --jinja enables the model's chat template; tool-calling needs a tool-capable one
+llama-server -m <model.gguf> --port 8006 -c 8192 --jinja
+
+# .env
+LLM_BASE_URL=http://host.docker.internal:8006/v1
+LLM_API_KEY=local
+LLM_MODEL=<model-name-served-on-8006>
+
+docker compose up -d --build
+docker compose exec api python -m app.scripts.llm_check
+```
+
+Smoke test any provider from the api container (or locally against it):
+
+```bash
+docker compose exec api python -m app.scripts.llm_check
+# prints base_url/model and PASS/FAIL per capability: chat, json, tools
+```
+
+`GET /healthz` also reports LLM reachability and capabilities (non-fatal info).
+
+> **Trade-off note:** local/small models are slower and noticeably weaker at classification
+> and extraction. If discovery yields zero sources, check worker logs — every stage logs
+> exactly why candidates were rejected.
 
 ---
 
@@ -83,7 +143,7 @@ docker compose exec api python -m app.scripts.seed
 | **Email/password only** | Magic links are future | Auth layer isolates issuer; add provider later |
 | **No admin UI** | CLI + admin API sufficient | `/admin/*` endpoints already exist |
 | **Camoufox opportunistic** | Only if a target blocks httpx | Per-source config flag |
-| **OpenRouter, stateless calls** | No self-hosting, free-tier models for demo | Provider swap in `.env` |
+| **Generic OpenAI-compatible LLM client, stateless calls** | Any provider (OpenRouter, OpenAI, Ollama, llama.cpp, vLLM, LM Studio, gateway) with zero code change — config is URL + key + model | Local/small models are slower and weaker at classification/extraction; prompts may need tuning. Capability probing + graceful degradation (`json_schema` → `json_object` → plain; native tools → JSON fallback) keep it working everywhere |
 
 **Honest caveats:** Redis+arq is not durable/replayable like Kafka; Postgres full-text is not
 semantic search; extraction quality depends on source HTML and model tier; discovery is
@@ -102,8 +162,8 @@ backend/app/
   workers/        # arq tasks: crawl, enrich, discover, index
   fetchers/       # base.py, http.py, camoufox.py
   adapters/       # per-source adapters (YAML + code)
-  ai/             # openrouter client, prompts, extraction, rationale, agent
-  scripts/        # seed.py
+  ai/             # generic OpenAI-compatible client (client.py), agent, prompts, json_utils
+  scripts/        # seed.py, llm_check.py
 frontend/
   src/              # pages: Feed, SupplierCard, Discover, Account, Auth
   public/locales/   # ru, en

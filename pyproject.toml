@@ -1,7 +1,7 @@
 [project]
 name = "shelf-supplier"
 version = "0.1.0"
-description = "Food supplier discovery service for RU/BY/KZ (FastAPI + Postgres + Redis/arq + OpenRouter + Vite/React)"
+description = "Food supplier discovery service for RU/BY/KZ (FastAPI + Postgres + Redis/arq + OpenAI-compatible LLM + Vite/React)"
 readme = "README.md"
 requires-python = ">=3.13"
 license = { text = "Proprietary" }
@@ -33,7 +33,6 @@ dependencies = [
   # passlib 1.7.4 is incompatible with bcrypt>=4.1 (backend-load ValueError)
   "bcrypt>=4.0.1,<4.1",
   # ---- ai ----
-  "openai>=1.54,<2",
   "tenacity>=9.0,<10",
 ]
 
