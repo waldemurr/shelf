@@ -2,11 +2,13 @@ import type { ReactNode } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "../auth";
+import { useTheme } from "../theme";
 import { LOCALE_KEY } from "../api";
 
 export default function Layout({ children }: { children: ReactNode }) {
   const { t, i18n } = useTranslation();
   const { token, user, logout } = useAuth();
+  const { theme, toggle: toggleTheme } = useTheme();
   const navigate = useNavigate();
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
@@ -41,6 +43,15 @@ export default function Layout({ children }: { children: ReactNode }) {
             </NavLink>
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="rounded-lg border border-slate-200 px-2 py-1 text-xs text-slate-600 transition hover:bg-slate-100"
+              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              title={theme === "dark" ? "Light mode" : "Dark mode"}
+            >
+              {theme === "dark" ? "☀" : "☾"}
+            </button>
             <div className="flex overflow-hidden rounded-lg border border-slate-200">
               {["ru", "en"].map((lng) => (
                 <button
@@ -49,7 +60,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                   onClick={() => switchLocale(lng)}
                   className={`px-2 py-1 text-xs font-semibold uppercase transition ${
                     i18n.language.startsWith(lng)
-                      ? "bg-sky-600 text-white"
+                      ? "bg-sky-600 text-white dark:text-slate-950"
                       : "bg-white text-slate-600 hover:bg-slate-50"
                   }`}
                 >

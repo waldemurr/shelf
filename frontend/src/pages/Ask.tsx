@@ -50,7 +50,7 @@ export default function Ask() {
         {history.map((x, i) => (
           <div key={i} className="space-y-2">
             <div className="flex justify-end">
-              <div className="max-w-[85%] rounded-2xl rounded-br-md bg-sky-600 px-4 py-2 text-sm text-white">
+              <div className="max-w-[85%] rounded-2xl rounded-br-md bg-sky-600 px-4 py-2 text-sm text-white dark:text-slate-950">
                 {x.q}
               </div>
             </div>

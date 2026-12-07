@@ -39,7 +39,7 @@ export default function Auth() {
 
   const tabCls = (active: boolean) =>
     `flex-1 rounded-lg px-3 py-1.5 text-sm font-medium transition ${
-      active ? "bg-sky-600 text-white" : "text-slate-600 hover:bg-slate-100"
+      active ? "bg-sky-600 text-white dark:text-slate-950" : "text-slate-600 hover:bg-slate-100"
     }`;
 
   return (

@@ -3,6 +3,58 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    /* Tailwind default palette (light) as rgb triplets */
+    --c-white: 255 255 255;
+    --c-slate-50: 248 250 252;
+    --c-slate-100: 241 245 249;
+    --c-slate-200: 226 232 240;
+    --c-slate-300: 203 213 225;
+    --c-slate-400: 148 163 184;
+    --c-slate-500: 100 116 139;
+    --c-slate-600: 71 85 105;
+    --c-slate-700: 51 65 85;
+    --c-slate-800: 30 41 59;
+    --c-slate-900: 15 23 42;
+    --c-slate-950: 2 6 23;
+    --c-sky-50: 240 249 255;
+    --c-sky-100: 224 242 254;
+    --c-sky-200: 186 230 253;
+    --c-sky-300: 125 211 252;
+    --c-sky-400: 56 189 248;
+    --c-sky-500: 14 165 233;
+    --c-sky-600: 2 132 199;
+    --c-sky-700: 3 105 161;
+    --c-sky-800: 7 89 133;
+    --c-sky-900: 12 74 110;
+  }
+
+  .dark {
+    /* Inverted/softened palette for dark mode */
+    --c-white: 30 41 59; /* cards/surfaces: slate-800 */
+    --c-slate-50: 15 23 42; /* page bg: slate-900 */
+    --c-slate-100: 51 65 85;
+    --c-slate-200: 71 85 105;
+    --c-slate-300: 100 116 139;
+    --c-slate-400: 148 163 184;
+    --c-slate-500: 154 167 190;
+    --c-slate-600: 195 204 217;
+    --c-slate-700: 221 227 236;
+    --c-slate-800: 232 237 244;
+    --c-slate-900: 241 245 249;
+    --c-slate-950: 248 250 252;
+    --c-sky-50: 22 42 61;
+    --c-sky-100: 30 58 82;
+    --c-sky-200: 43 78 110;
+    --c-sky-300: 125 211 252;
+    --c-sky-400: 56 189 248;
+    --c-sky-500: 56 189 248;
+    --c-sky-600: 56 189 248; /* accent: sky-400 */
+    --c-sky-700: 125 211 252;
+    --c-sky-800: 186 230 253;
+    --c-sky-900: 224 242 254;
+  }
+
   body {
     @apply bg-slate-50 text-slate-900 antialiased;
   }
@@ -16,7 +68,7 @@
     @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-950 dark:hover:bg-sky-500;
   }
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
