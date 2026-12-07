@@ -20,9 +20,11 @@ EXTRACT_SCHEMA = {
     "confidence": "number"
 }
 
-CLASSIFY_SYSTEM = """Decide if the page describes a food supplier (ingredients, finished goods,
-packaging) in RU/BY/KZ. Return STRICT JSON: {"is_supplier_page": bool, "confidence": 0..1,
-"reason": "short"}."""
+CLASSIFY_SYSTEM = """Decide if the page belongs to a food-supplier company (wholesale food
+distributor, food producer selling B2B, ingredients or packaging supplier) in RU/BY/KZ.
+A corporate homepage of such a company counts, even without prices on the page itself.
+News portals, blogs, glossaries, educational content and unrelated businesses do not.
+Return STRICT JSON: {"is_supplier_page": bool, "confidence": 0..1, "reason": "short"}."""
 
 RATIONALE_SYSTEM = """You write ONE short sentence (max 140 chars) explaining why a purchasing
 manager should contact this supplier for the given query. Language = user's query language (RU/EN).

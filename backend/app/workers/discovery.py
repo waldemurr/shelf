@@ -1,24 +1,69 @@
 from __future__ import annotations
+
 import logging
+import re
 from collections.abc import Callable
-from datetime import datetime, timezone
-from app.db.session import SessionLocal
-from app.db.models import DiscoveryRun
-from app.fetchers.http import HttpFetcher
-from app.core.config import settings
-from app.ai.client import llm, LLMError
+from datetime import UTC, datetime
+from urllib.parse import urlparse
+
+from app.ai.client import LLMError, llm
 from app.ai.prompts import CLASSIFY_SYSTEM
-from app.workers.pipeline import register_discovered_source
+from app.core.config import settings
+from app.db.models import DiscoveryRun
+from app.db.session import SessionLocal
+from app.fetchers.camoufox import CamoufoxFetcher
+from app.fetchers.http import HttpFetcher
 from app.queue.redis_arq import queue
 from app.queue.topics import CRAWL_REQUESTS
+from app.workers.pipeline import register_discovered_source
 
 logger = logging.getLogger(__name__)
 _http = HttpFetcher()
+_camoufox = CamoufoxFetcher()
 
-_DDGBLOCK_UA = (
+_UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/120.0 Safari/537.36"
 )
+
+# Sites that will never be supplier sources — prefiltered before the LLM sees
+# them, so classifier calls and search rounds are not wasted on junk.
+_JUNK_HOSTS = {
+    "youtube.com", "youtu.be", "wikipedia.org", "wikimedia.org", "scribd.com",
+    "dzen.ru", "zen.yandex.ru", "vk.com", "ok.ru", "facebook.com",
+    "instagram.com", "t.me", "telegram.org", "twitter.com", "x.com",
+    "yandex.", "google.", "bing.com", "duckduckgo.com", "mojeek.com",
+    "multiurok.ru", "infourok.ru", "yaklass.by", "yaklass.ru", "ashi.ru",
+    "academia.edu", "researchgate.net", "pinterest.", "tiktok.com",
+    "reddit.com", "habr.com", "pikabu.ru", "livejournal.com",
+}
+_JUNK_SUFFIXES = (".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx")
+
+QUERY_REFORM_SYSTEM = """You improve web-search queries for finding food-supplier websites
+(wholesale food, ingredients, packaging distributors) in RU/BY/KZ.
+Given the original query and why previous results were rejected, produce diverse reformulations:
+synonyms (опт, оптом, база, дистрибьютор, производитель, снабжение), specific product categories,
+B2B catalogs, regional terms. Mix Russian and, occasionally, English queries.
+Return STRICT JSON: {"queries": ["...", "..."]}."""
+
+
+def is_junk_url(url: str) -> str | None:
+    """Return a rejection reason if the URL is definitely not a supplier page."""
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except ValueError:
+        return "unparseable url"
+    if host.endswith(_JUNK_SUFFIXES):  # rare but possible: file.jpg host
+        return f"junk file host: {host}"
+    if any(
+        host == d or (d.endswith(".") and host.startswith(d)) or host.endswith("." + d)
+        for d in _JUNK_HOSTS
+    ):
+        return f"junk domain: {host}"
+    if url.lower().split("?", 1)[0].endswith(_JUNK_SUFFIXES):
+        return f"non-html document: {host}"
+    return None
+
 
 def _extract_urls_ddg(html: str, limit: int) -> list[str]:
     from bs4 import BeautifulSoup
@@ -28,7 +73,7 @@ def _extract_urls_ddg(html: str, limit: int) -> list[str]:
         href = a.get("href") or ""
         # DDG lite wraps results in /l/?uddg=<urlencoded>
         if "duckduckgo.com/l/" in href and "uddg=" in href:
-            from urllib.parse import urlparse, parse_qs
+            from urllib.parse import parse_qs, urlparse
             qs = parse_qs(urlparse(href).query)
             href = (qs.get("uddg") or [""])[0]
         if href.startswith("http"):
@@ -37,11 +82,12 @@ def _extract_urls_ddg(html: str, limit: int) -> list[str]:
             break
     return urls
 
+
 def _unwrap_bing_redirect(href: str) -> str:
     """Bing wraps results in /ck/a?u=a1<base64(target)> — decode to the real URL."""
     if "bing.com/ck/" not in href:
         return href
-    from urllib.parse import urlparse, parse_qs
+    from urllib.parse import parse_qs, urlparse
     u = (parse_qs(urlparse(href).query).get("u") or [""])[0]
     if u.startswith("a1"):
         import base64
@@ -51,6 +97,7 @@ def _unwrap_bing_redirect(href: str) -> str:
         except Exception:
             return href
     return href
+
 
 def _extract_urls_bing(html: str, limit: int) -> list[str]:
     from bs4 import BeautifulSoup
@@ -64,23 +111,52 @@ def _extract_urls_bing(html: str, limit: int) -> list[str]:
             break
     return urls
 
+
 async def _candidate_urls(query: str, region: str | None) -> list[str]:
-    # Free HTML search endpoints, tried in order: DDG (html, lite) then Bing.
+    """Search via the provider chain; returns raw candidate URLs.
+
+    When ENABLE_CAMOUFOX is on, stealth-browser providers run first — they
+    defeat the bot challenges that gate plain httpx (DDG returns 202, Bing
+    serves junk). The httpx providers stay as cheap fallbacks.
+    """
+    from urllib.parse import quote_plus
     # Note: Bing ignores `site:` OR-syntax, so it gets a plain query.
     region_part = f" {region}" if region else ""
     ddg_q = f"{query} поставщик {region or ''} site:.ru OR site:.by OR site:.kz".strip()
-    bing_q = f"{query} оптовый поставщик продуктов питание {region_part} купить оптом".strip()
-    providers: list[tuple[str, str, dict, Callable[[str, int], list[str]]]] = [
+    bing_q = f"{query} оптовый поставщик продукты питание {region_part} купить оптом".strip()
+
+    browser_providers: list[tuple[str, str, Callable[[str, int], list[str]]]] = [
+        # DDG lite renders in a real browser where the http endpoint 202s us.
+        ("camoufox-ddg-lite", f"https://lite.duckduckgo.com/lite/?q={quote_plus(ddg_q)}",
+         _extract_urls_ddg),
+        ("camoufox-bing", f"https://www.bing.com/search?q={quote_plus(bing_q)}&setlang=ru&cc=RU",
+         _extract_urls_bing),
+    ]
+    http_providers: list[tuple[str, str, dict, Callable[[str, int], list[str]]]] = [
         ("ddg-html", "https://html.duckduckgo.com/html/", {"data": {"q": ddg_q}}, _extract_urls_ddg),
         ("ddg-lite", "https://lite.duckduckgo.com/lite/", {"data": {"q": ddg_q}}, _extract_urls_ddg),
         ("bing-html", "https://www.bing.com/search",
-         {"params": {"q": bing_q, "setlang": "ru"}}, _extract_urls_bing),
+         {"params": {"q": bing_q, "setlang": "ru", "cc": "RU"}}, _extract_urls_bing),
     ]
+
     urls: list[str] = []
-    for name, endpoint, kw, extractor in providers:
+    if settings.ENABLE_CAMOUFOX:
+        for name, url, extractor in browser_providers:
+            try:
+                doc = await _camoufox.fetch(url)
+            except Exception as e:
+                logger.warning("discovery: search fetch failed provider=%s err=%s", name, e)
+                continue
+            urls = extractor(doc.html, settings.DISCOVER_MAX_URLS_PER_RUN)
+            if urls:
+                logger.info("discovery: search provider ok provider=%s urls=%d", name, len(urls))
+                return urls
+            logger.warning("discovery: search returned no anchors provider=%s", name)
+
+    for name, endpoint, kw, extractor in http_providers:
         try:
             doc = await _http._client.post(  # type: ignore[attr-defined]
-                endpoint, headers={"User-Agent": _DDGBLOCK_UA}, **kw,
+                endpoint, headers={"User-Agent": _UA}, **kw,
             )
         except Exception as e:
             logger.warning("discovery: search fetch failed provider=%s err=%s", name, e)
@@ -98,6 +174,156 @@ async def _candidate_urls(query: str, region: str | None) -> list[str]:
         logger.warning("discovery: search returned no anchors provider=%s", name)
     return urls
 
+
+async def _fetch_page(url: str, run_id: str):
+    """Fetch a candidate page; fall back to the stealth browser when the site
+    blocks or short-changes plain httpx (403/challenge pages, JS-only content)."""
+    doc = None
+    try:
+        doc = await _http.fetch(url)
+    except Exception as e:
+        logger.info("discovery[%s]: stage=fetch httpx failed url=%s err=%s", run_id, url, e)
+    if doc is not None and doc.status == 200 and len(doc.html) >= 1000:
+        return doc
+    if settings.ENABLE_CAMOUFOX:
+        reason = f"status={doc.status}" if doc is not None else "transport error"
+        logger.info(
+            "discovery[%s]: stage=fetch falling back to camoufox url=%s reason=%s",
+            run_id, url, reason,
+        )
+        try:
+            cdoc = await _camoufox.fetch(url)
+            if len(cdoc.html) >= 200:
+                return cdoc
+        except Exception as e:
+            logger.info("discovery[%s]: stage=fetch camoufox failed url=%s err=%s", run_id, url, e)
+    return doc
+
+
+async def generate_queries(original: str, region: str | None,
+                           rejected_sample: list[str], count: int) -> list[str]:
+    """LLM reformulations of the search query based on what was rejected."""
+    prompt = (
+        f"Original query: {original!r}\nRegion: {region or 'any'}\n"
+        f"Previous results were rejected, sample reasons:\n"
+        + "\n".join(f"- {r[:160]}" for r in rejected_sample[:8])
+        + f"\n\nProduce {count} NEW, diverse search queries likely to hit actual "
+        "food-supplier websites (avoid what was rejected)."
+    )
+    result = await llm.chat_json("classifier", QUERY_REFORM_SYSTEM, prompt, max_tokens=400)
+    if not result.ok:
+        logger.warning("discovery: query reformulation failed: %s", result.error)
+        return []
+    raw = result.data.get("queries")
+    queries = [q.strip() for q in raw if isinstance(q, str) and q.strip()] if isinstance(raw, list) else []
+    logger.info("discovery: reformulated queries=%s", queries)
+    return queries[:count]
+
+
+async def _process_candidates(db, run_id: str, urls: list[str], seen: set[str],
+                              state: dict) -> None:
+    """Fetch + (prefilter) + classify each unseen URL; mutates state/seen."""
+    for u in urls:
+        if u in seen:
+            continue
+        seen.add(u)
+        junk = is_junk_url(u)
+        if junk:
+            state["rejected"] += 1
+            state["reasons"].append(f"{u}: {junk}")
+            logger.info("discovery[%s]: stage=prefilter rejected url=%s reason=%s", run_id, u, junk)
+            continue
+        try:
+            page = await _fetch_page(u, run_id)
+        except Exception as e:
+            logger.info("discovery[%s]: stage=fetch failed url=%s err=%s", run_id, u, e)
+            state["rejected"] += 1
+            state["reasons"].append(f"fetch failed: {u}")
+            continue
+        if page is None:
+            state["rejected"] += 1
+            state["reasons"].append(f"fetch failed: {u}")
+            continue
+        try:
+            result = await llm.chat_json(
+                "classifier", CLASSIFY_SYSTEM,
+                f"URL: {u}\n\nPAGE:\n{page.html[:4000]}",
+                max_tokens=256,
+            )
+        except LLMError as e:
+            logger.error("discovery[%s]: stage=classify failed url=%s err=%s", run_id, u, e)
+            state["rejected"] += 1
+            state["reasons"].append(f"classifier error: {e}")
+            continue
+        if not result.ok:
+            logger.error(
+                "discovery[%s]: stage=classify unparseable url=%s mode=%s err=%s",
+                run_id, u, result.mode, result.error,
+            )
+            state["rejected"] += 1
+            state["reasons"].append(f"unparseable LLM output: {u}")
+            continue
+        verdict = result.data
+        if not verdict.get("is_supplier_page"):
+            reason = verdict.get("reason") or "no reason given"
+            logger.info(
+                "discovery[%s]: stage=classify rejected url=%s confidence=%s reason=%s",
+                run_id, u, verdict.get("confidence"), reason,
+            )
+            state["rejected"] += 1
+            state["reasons"].append(f"{u}: {reason}")
+            continue
+        src = await register_discovered_source(db, base_url=u, discovered_from=state["query"])
+        if src:
+            state["sources_found"] += 1
+            logger.info("discovery[%s]: stage=register accepted url=%s source_id=%s (%d/%d)",
+                        run_id, u, src.id, state["sources_found"], settings.DISCOVER_TARGET_SOURCES)
+            await queue.enqueue(CRAWL_REQUESTS, {"url": u, "source_id": str(src.id)})
+            logger.info("discovery[%s]: stage=enqueue crawl url=%s", run_id, u)
+        else:
+            logger.info("discovery[%s]: stage=register duplicate url=%s", run_id, u)
+
+
+SEED_SITES_SYSTEM = """You suggest real, currently operating food-supplier company websites
+for RU/BY/KZ: wholesale food DISTRIBUTORS with online B2B product catalogs, food-industry
+ingredient/packaging suppliers. Prefer lesser-known regional trading companies over famous
+consumer brands — their corporate homepages are NOT useful here. Only official corporate
+domains that actually exist. Do NOT invent plausible-sounding domains.
+Return STRICT JSON: {"domains": ["example.com", "..."]}."""
+
+
+async def generate_seed_sites(region: str | None, count: int) -> list[str]:
+    """LLM-proposed supplier domains, used when search engines yield nothing.
+
+    Invented/hallucinated domains are filtered naturally: they fail to fetch or
+    fail the classifier, and nothing is registered.
+    """
+    prompt = (
+        f"List {count} real wholesale food supplier / food producer corporate website "
+        f"domains in region {region or 'RU/BY/KZ'}. Prefer companies with online B2B catalogs."
+    )
+    result = await llm.chat_json("classifier", SEED_SITES_SYSTEM, prompt, max_tokens=300)
+    if not result.ok:
+        logger.warning("discovery: seed-site generation failed: %s", result.error)
+        return []
+    raw = result.data.get("domains")
+    domains = [re.sub(r"^(https?://)?(www\.)?", "", d.strip().lower()).rstrip("/")
+               for d in raw if isinstance(d, str) and d.strip()] if isinstance(raw, list) else []
+    domains = [d for d in domains if d and "." in d][:count]
+    logger.info("discovery: LLM seed sites=%s", domains)
+    return domains
+
+
+async def try_seed_sites(db, run_id: str, state: dict, seen: set[str]) -> None:
+    """Verify LLM-suggested supplier domains by fetching + classifying homepages."""
+    domains = await generate_seed_sites(
+        state["region"], settings.DISCOVER_QUERIES_PER_ROUND * 2,
+    )
+    urls = [f"https://{d}" for d in domains]
+    logger.info("discovery[%s]: stage=seed-sites verifying %d domains", run_id, len(urls))
+    await _process_candidates(db, run_id, urls, seen, state)
+
+
 async def run_discovery(run_id: str):
     async with SessionLocal() as db:
         run = await db.get(DiscoveryRun, run_id)
@@ -105,81 +331,72 @@ async def run_discovery(run_id: str):
             return
         model = settings.LLM_MODEL_CLASSIFIER or settings.LLM_MODEL
         logger.info(
-            "discovery[%s]: stage=collect query=%r region=%r provider=%s model=%s",
+            "discovery[%s]: stage=collect query=%r region=%r provider=%s model=%s "
+            "max_rounds=%d target=%d",
             run_id, run.query, run.region, settings.LLM_BASE_URL, model,
+            settings.DISCOVER_MAX_ROUNDS, settings.DISCOVER_TARGET_SOURCES,
         )
         run.status = "running"
         await db.commit()
 
-        found_urls: list[str] = []
-        try:
-            found_urls = await _candidate_urls(run.query, run.region)
-        except Exception as e:
-            logger.exception("discovery[%s]: stage=collect failed: %s", run_id, e)
-        logger.info("discovery[%s]: stage=collect done urls=%d", run_id, len(found_urls))
+        seen: set[str] = set()
+        state: dict = {
+            "sources_found": 0, "rejected": 0, "reasons": [], "query": run.query,
+            "region": run.region,
+        }
+        queries = [run.query]
+        for round_no in range(1, settings.DISCOVER_MAX_ROUNDS + 1):
+            round_rejected_before = state["rejected"]
+            round_sources_before = state["sources_found"]
+            for qi, q in enumerate(queries, 1):
+                logger.info("discovery[%s]: round=%d query=%d/%d %r",
+                            run_id, round_no, qi, len(queries), q)
+                try:
+                    urls = await _candidate_urls(q, run.region)
+                except Exception as e:
+                    logger.exception("discovery[%s]: stage=collect failed: %s", run_id, e)
+                    urls = []
+                logger.info("discovery[%s]: stage=collect done round=%d query=%r urls=%d",
+                            run_id, round_no, q, len(urls))
+                await _process_candidates(db, run_id, urls, seen, state)
+                if state["sources_found"] >= settings.DISCOVER_TARGET_SOURCES:
+                    break
 
-        sources_found = 0
-        rejected = 0
-        rejected_reasons: list[str] = []
-        for u in found_urls:
-            try:
-                page = await _http.fetch(u)
-            except Exception as e:
-                logger.info("discovery[%s]: stage=fetch failed url=%s err=%s", run_id, u, e)
-                rejected += 1
-                rejected_reasons.append(f"fetch failed: {u}")
-                continue
-            try:
-                result = await llm.chat_json(
-                    "classifier", CLASSIFY_SYSTEM,
-                    f"URL: {u}\n\nPAGE:\n{page.html[:4000]}",
-                    max_tokens=256,
+            logger.info(
+                "discovery[%s]: round=%d done accepted=%d rejected=%d total_sources=%d/%d",
+                run_id, round_no, state["sources_found"] - round_sources_before,
+                state["rejected"] - round_rejected_before,
+                state["sources_found"], settings.DISCOVER_TARGET_SOURCES,
+            )
+            if state["sources_found"] >= settings.DISCOVER_TARGET_SOURCES:
+                break
+            if round_no < settings.DISCOVER_MAX_ROUNDS:
+                queries = await generate_queries(
+                    run.query, run.region, state["reasons"], settings.DISCOVER_QUERIES_PER_ROUND,
                 )
-            except LLMError as e:
-                logger.error("discovery[%s]: stage=classify failed url=%s err=%s", run_id, u, e)
-                rejected += 1
-                rejected_reasons.append(f"classifier error: {e}")
-                continue
-            if not result.ok:
-                logger.error(
-                    "discovery[%s]: stage=classify unparseable url=%s mode=%s err=%s",
-                    run_id, u, result.mode, result.error,
-                )
-                rejected += 1
-                rejected_reasons.append(f"unparseable LLM output: {u}")
-                continue
-            verdict = result.data
-            if not verdict.get("is_supplier_page"):
-                reason = verdict.get("reason") or "no reason given"
-                logger.info(
-                    "discovery[%s]: stage=classify rejected url=%s confidence=%s reason=%s",
-                    run_id, u, verdict.get("confidence"), reason,
-                )
-                rejected += 1
-                rejected_reasons.append(f"{u}: {reason}")
-                continue
-            src = await register_discovered_source(db, base_url=u, discovered_from=run.query)
-            if src:
-                sources_found += 1
-                logger.info("discovery[%s]: stage=register accepted url=%s source_id=%s",
-                            run_id, u, src.id)
-                await queue.enqueue(CRAWL_REQUESTS, {"url": u, "source_id": str(src.id)})
-                logger.info("discovery[%s]: stage=enqueue crawl url=%s", run_id, u)
-            else:
-                logger.info("discovery[%s]: stage=register duplicate url=%s", run_id, u)
+                if not queries:
+                    logger.warning("discovery[%s]: no reformulated queries; stopping", run_id)
+                    break
 
-        if sources_found == 0:
+        # Search engines exhausted and still nothing usable: ask the LLM for known
+        # supplier domains directly and verify them (fetch + classify).
+        if state["sources_found"] < settings.DISCOVER_TARGET_SOURCES:
+            await try_seed_sites(db, run_id, state, seen)
+
+        if state["sources_found"] == 0:
             logger.warning(
-                "discovery[%s]: stage=summary sources_found=0 urls=%d rejected=%d reasons=%s",
-                run_id, len(found_urls), rejected, "; ".join(rejected_reasons[:10]) or "none",
+                "discovery[%s]: stage=summary sources_found=0 rounds=%d candidates=%d "
+                "rejected=%d reasons=%s",
+                run_id, settings.DISCOVER_MAX_ROUNDS, len(seen), state["rejected"],
+                "; ".join(state["reasons"][:10]) or "none",
             )
         else:
             logger.info(
-                "discovery[%s]: stage=summary sources_found=%d urls=%d rejected=%d",
-                run_id, sources_found, len(found_urls), rejected,
+                "discovery[%s]: stage=summary sources_found=%d candidates=%d rejected=%d",
+                run_id, state["sources_found"], len(seen), state["rejected"],
             )
 
-        run.sources_found = sources_found
+        run.sources_found = state["sources_found"]
         run.status = "done"
-        run.finished_at = datetime.now(timezone.utc)
+        run.finished_at = datetime.now(UTC)
         await db.commit()

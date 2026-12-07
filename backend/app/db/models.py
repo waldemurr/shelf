@@ -28,6 +28,8 @@ class Supplier(Base):
     price_currency: Mapped[str | None] = mapped_column(String(8))
     price_unit: Mapped[str | None] = mapped_column(String(64))
     certificates: Mapped[dict | None] = mapped_column(JSONB)
+    # raw enrichment bookkeeping: partial flags, second-hop url, extraction notes
+    meta: Mapped[dict | None] = mapped_column(JSONB)
     delivery_terms: Mapped[str | None] = mapped_column(Text)
     rating: Mapped[float | None] = mapped_column(Numeric(4, 2))
     data_completeness: Mapped[float | None] = mapped_column(Numeric(4, 2))
@@ -93,7 +95,14 @@ class DiscoveryRun(Base):
     region: Mapped[str | None] = mapped_column(String(128))
     status: Mapped[str] = mapped_column(String(32), default="pending")  # pending|running|done|failed
     sources_found: Mapped[int] = mapped_column(Integer, default=0)
+    # found vs already known: a re-run of the same query finds 0 *new* sources
+    # but N existing ones — surfaced so the UI does not show a false "0/0".
+    sources_new: Mapped[int] = mapped_column(Integer, default=0)
+    sources_existing: Mapped[int] = mapped_column(Integer, default=0)
     suppliers_found: Mapped[int] = mapped_column(Integer, default=0)
+    # per-run observability: rounds, queries, fetch/fallback/junk counters,
+    # LLM usage, rejection reasons, enrichment outcomes.
+    stats: Mapped[dict] = mapped_column(JSONB, default=dict)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

@@ -38,6 +38,8 @@ class Settings(BaseSettings):
 
     FETCHER_DEFAULT: str = "http"
     ENABLE_CAMOUFOX: bool = False
+    # Where the Camoufox browser build is expected (mounted volume in compose).
+    CAMOUFOX_CACHE_DIR: str = "/home/app/.cache/camoufox"
     CRAWL_MAX_CONCURRENCY: int = 4
     CRAWL_PER_DOMAIN_RPS: float = 0.5
     USER_AGENT: str = "shelfsenseBot/0.1"
@@ -45,6 +47,11 @@ class Settings(BaseSettings):
     DISCOVER_MAX_URLS_PER_RUN: int = 20
     DISCOVER_MAX_DEPTH: int = 1
     DISCOVER_SEARCH_PROVIDERS: str = "duckduckgo_html"
+    # Search improvement layer: reformulate queries until enough sources pass
+    # the classifier (or rounds are exhausted).
+    DISCOVER_MAX_ROUNDS: int = 3
+    DISCOVER_TARGET_SOURCES: int = 3
+    DISCOVER_QUERIES_PER_ROUND: int = 3
 
     QUEUE_BACKEND: str = "redis_arq"
     QUEUE_LAG_PAUSE_THRESHOLD: int = 1000

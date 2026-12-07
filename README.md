@@ -113,6 +113,21 @@ docker compose exec api python -m app.scripts.llm_check
 > and extraction. If discovery yields zero sources, check worker logs — every stage logs
 > exactly why candidates were rejected.
 
+### Stealth browsing (camoufox)
+
+With `ENABLE_CAMOUFOX=true` the worker runs a stealth-Firefox (camoufox) browser:
+
+- **Discovery search** goes through it first (`camoufox-ddg-lite` → `camoufox-bing`).
+  Plain-httpx search endpoints remain as fallback — from server IPs, DDG answers
+  bot challenges (HTTP 202) and Bing serves informational junk for Cyrillic queries;
+  in a real browser both return genuine results.
+- **Page fetch fallback**: if a candidate page blocks httpx (403, challenge pages)
+  or returns JS-only content, it is re-fetched through the browser before being
+  classified.
+
+The browser build (~200 MB) is baked into the backend image (`python -m camoufox fetch`);
+launching it costs seconds and is reused across fetches.
+
 ---
 
 ## Data flow
@@ -122,8 +137,16 @@ docker compose exec api python -m app.scripts.llm_check
    `crawl_interval`. Worker fetches, extraction LLM returns structured supplier JSON,
    upsert + dedup + index.
 3. **On-demand discovery** — `POST /discover {query, region}` creates a `discovery_runs`
-   row, worker builds search URLs, fetches, LLM classifies candidate supplier pages,
-   registers new `sources` (kind=`discovered`), enqueues crawls. Poll `GET /discover/{run_id}`.
+   row, worker searches through the stealth-Firefox browser (camoufox) first when
+   `ENABLE_CAMOUFOX=true` — plain-httpx endpoints are the fallback since search engines
+   bot-gate datacenter IPs (DDG answers 202, Bing serves junk) — prefilters junk
+   (PDFs, social/video/wiki domains), LLM-classifies candidate pages, registers new `sources`
+   (kind=`discovered`), enqueues crawls. **Search improvement layer:** if a round yields fewer
+   than `DISCOVER_TARGET_SOURCES` accepted sources, the LLM reformulates the query
+   (`DISCOVER_QUERIES_PER_ROUND` variants per round, up to `DISCOVER_MAX_ROUNDS`) using the
+   rejection reasons as feedback. If search engines still yield nothing, a final step asks
+   the LLM for known supplier company domains and verifies each (fetch + classify) — so
+   hallucinated domains are filtered naturally. Poll `GET /discover/{run_id}`.
 4. **Search** — `GET /suppliers` / `GET /feed` hit pg_trgm + tsvector, ranked by
    `score = f(category_match, region_match, completeness, freshness, price_presence)`.
 5. **Rationale** — top-N suppliers + query → LLM 1–2 sentence "why contact", cached per
@@ -142,7 +165,7 @@ docker compose exec api python -m app.scripts.llm_check
 | **Ranked list only** | Comparison table is future | `GET /suppliers/compare?ids=` can be added without schema change |
 | **Email/password only** | Magic links are future | Auth layer isolates issuer; add provider later |
 | **No admin UI** | CLI + admin API sufficient | `/admin/*` endpoints already exist |
-| **Camoufox opportunistic** | Only if a target blocks httpx | Per-source config flag |
+| **Camoufox for discovery search + blocked pages** | Free search engines bot-gate plain httpx from server IPs; stealth Firefox restores real results | Paid search API (SerpAPI/Yandex XML) plugged into `_candidate_urls` |
 | **Generic OpenAI-compatible LLM client, stateless calls** | Any provider (OpenRouter, OpenAI, Ollama, llama.cpp, vLLM, LM Studio, gateway) with zero code change — config is URL + key + model | Local/small models are slower and weaker at classification/extraction; prompts may need tuning. Capability probing + graceful degradation (`json_schema` → `json_object` → plain; native tools → JSON fallback) keep it working everywhere |
 
 **Honest caveats:** Redis+arq is not durable/replayable like Kafka; Postgres full-text is not

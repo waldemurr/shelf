@@ -8,9 +8,10 @@ probed once and cached, with manual overrides via settings.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import ipaddress
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -27,6 +28,53 @@ TASK_MODEL_KEYS = {
     "rationale": "LLM_MODEL_RATIONALE",
     "agent": "LLM_MODEL_AGENT",
 }
+
+
+# ---- per-run usage accounting ------------------------------------------------
+
+@dataclass
+class LLMUsage:
+    """Accumulated LLM usage for one logical run (e.g. a discovery run)."""
+
+    calls: int = 0
+    tokens_in: int = 0
+    tokens_out: int = 0
+    errors: int = 0
+    detail: dict[str, int] = field(default_factory=dict)  # per-task call counts
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "calls": self.calls, "tokens_in": self.tokens_in,
+            "tokens_out": self.tokens_out, "errors": self.errors,
+            "calls_by_task": dict(self.detail),
+        }
+
+
+_usage_var: contextvars.ContextVar[LLMUsage | None] = contextvars.ContextVar(
+    "llm_usage", default=None,
+)
+
+
+def start_usage_tracking() -> LLMUsage:
+    """Begin counting LLM calls in the current context; returns the accumulator.
+
+    The worker resets this at run start and reads it at run end, so counters
+    never leak across runs.
+    """
+    usage = LLMUsage()
+    _usage_var.set(usage)
+    return usage
+
+
+def stop_usage_tracking() -> dict[str, Any] | None:
+    """Stop tracking and return the accumulated usage dict (or None)."""
+    usage = _usage_var.get()
+    _usage_var.set(None)
+    return usage.as_dict() if usage else None
+
+
+def current_usage() -> LLMUsage | None:
+    return _usage_var.get()
 
 
 # ---- typed errors ----------------------------------------------------------
@@ -208,11 +256,27 @@ class LLMClient:
                         data = resp.json()
                     except ValueError as e:
                         raise LLMMalformedResponseError(f"LLM returned non-JSON body: {e}") from e
+                    self._tally_usage(data)
                     return data
             if attempt < self.retries:
                 await asyncio.sleep(0.5 * (2**attempt))
         assert last_err is not None
         raise last_err
+
+    def _tally_usage(self, data: dict[str, Any]) -> None:
+        """Add one call + token counts to the active per-run accumulator, if any."""
+        usage = current_usage()
+        if usage is None:
+            return
+        usage.calls += 1
+        tokens = data.get("usage") or {}
+        usage.tokens_in += int(tokens.get("prompt_tokens") or 0)
+        usage.tokens_out += int(tokens.get("completion_tokens") or 0)
+
+    def _tally_task(self, task: str) -> None:
+        usage = current_usage()
+        if usage is not None:
+            usage.detail[task] = usage.detail.get(task, 0) + 1
 
     @staticmethod
     def _message(data: dict[str, Any]) -> dict[str, Any]:
@@ -249,6 +313,7 @@ class LLMClient:
         return self._message(data)
 
     async def chat_text(self, task: str, system: str, user: str, max_tokens: int = 300) -> str:
+        self._tally_task(task)
         msg = await self.chat(
             [{"role": "system", "content": system}, {"role": "user", "content": user}],
             resolve_model(task),
@@ -266,6 +331,7 @@ class LLMClient:
         max_tokens: int = 1024,
     ) -> JSONResult:
         """Structured output with graceful degradation; never raises on bad output."""
+        self._tally_task(task)
         model = resolve_model(task)
         caps = await self.probe_capabilities()
         mode = caps.json_mode()

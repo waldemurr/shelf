@@ -19,5 +19,7 @@ class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(settings.REDIS_URL)
     functions = [job_crawl, job_crawl_result, job_enrich, job_discover, job_index, job_dlq]
     max_jobs = settings.CRAWL_MAX_CONCURRENCY
-    job_timeout = 120
+    # Multi-round discovery (search + classify per candidate + LLM seed sites) is
+    # long-running; a 120s timeout silently cancels it mid-run.
+    job_timeout = 1800
     keep_result = 3600
