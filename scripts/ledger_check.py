@@ -96,7 +96,9 @@ def validate(data: dict[str, Any], *, staged: bool = False) -> list[str]:
         if f["status"] in {"fix-proposed", "verified"} and not f.get("fix_commit"):
             errors.append(f"{where}: {f['status']} needs fix_commit")
         if f["status"] in {"fix-proposed", "verified"} and not f.get("test"):
-            errors.append(f"{where}: {f['status']} needs test (path::name or the reproduction command)")
+            errors.append(
+                f"{where}: {f['status']} needs test (path::name or the reproduction command)"
+            )
         if f["status"] == "verified" and not f.get("verified_by"):
             errors.append(f"{where}: verified needs verified_by")
         if f["status"] in {"wontfix", "rejected", "closed-prior"} and not f.get("decision"):
@@ -206,7 +208,11 @@ def main() -> int:
         rows.sort(key=lambda f: (SEVERITIES.index(f["severity"]), f["id"]))
         for f in rows:
             flag = " [needs decision]" if f.get("needs_decision") else ""
-            print(f"{f['id']}\t{f['severity']}\t{f['module']}\t{f['title']}{flag}" if a.verbose else f["id"])
+            print(
+                f"{f['id']}\t{f['severity']}\t{f['module']}\t{f['title']}{flag}"
+                if a.verbose
+                else f["id"]
+            )
         return 0
 
     if a.summary:

@@ -1,4 +1,5 @@
 """Contract tests against a fake OpenAI-compatible Chat Completions server."""
+
 from __future__ import annotations
 
 import httpx
@@ -22,14 +23,21 @@ def _msg(content: str = "ok", tool_calls: list | None = None) -> dict:
     return {"id": "c1", "object": "chat.completion", "message": m}
 
 
-def make_server(*, json_ok: bool = True, schema_ok: bool = True, tools_ok: bool = True,
-                fail_auth: bool = False, fail_times: int = 0, body: dict | None = None,
-                malformed: bool = False):
+def make_server(
+    *,
+    json_ok: bool = True,
+    schema_ok: bool = True,
+    tools_ok: bool = True,
+    fail_auth: bool = False,
+    fail_times: int = 0,
+    body: dict | None = None,
+    malformed: bool = False,
+):
     app = FastAPI()
     state = {"requests": 0}
 
     @app.post("/v1/chat/completions")
-    async def completions(req: Request):  # noqa: ANN202
+    async def completions(req: Request):
         state["requests"] += 1
         if fail_auth:
             return JSONResponse(status_code=401, content={"error": "bad key"})
@@ -59,8 +67,11 @@ def make_server(*, json_ok: bool = True, schema_ok: bool = True, tools_ok: bool 
 def make_client(app: FastAPI, **kw) -> LLMClient:
     transport = httpx.ASGITransport(app=app)
     return LLMClient(
-        base_url="http://fake.local/v1", api_key="test-key", model="test-model",
-        timeout=5, retries=kw.pop("retries", 0),
+        base_url="http://fake.local/v1",
+        api_key="test-key",
+        model="test-model",
+        timeout=5,
+        retries=kw.pop("retries", 0),
         http_client=httpx.AsyncClient(transport=transport),
     )
 
@@ -68,6 +79,7 @@ def make_client(app: FastAPI, **kw) -> LLMClient:
 @pytest.fixture(autouse=True)
 def configure_settings(monkeypatch):
     from app.core.config import settings
+
     monkeypatch.setattr(settings, "LLM_MODEL", "test-model", raising=False)
     monkeypatch.setattr(settings, "LLM_BASE_URL", "http://fake.local/v1", raising=False)
     monkeypatch.setattr(settings, "LLM_SUPPORTS_TOOLS", "auto", raising=False)
@@ -135,6 +147,7 @@ async def test_probe_cached():
 
 async def test_manual_override_skips_probe(monkeypatch):
     from app.core.config import settings
+
     monkeypatch.setattr(settings, "LLM_SUPPORTS_TOOLS", "false", raising=False)
     monkeypatch.setattr(settings, "LLM_SUPPORTS_JSON_SCHEMA", "true", raising=False)
     app, state = make_server(tools_ok=False, schema_ok=False)

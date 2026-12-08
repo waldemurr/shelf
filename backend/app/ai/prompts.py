@@ -33,7 +33,7 @@ EXTRACT_SCHEMA = {
     "delivery_terms": "string|null",
     "partial": "boolean",
     "is_supplier_page": "boolean",
-    "confidence": "number"
+    "confidence": "number",
 }
 
 CLASSIFY_SYSTEM = """Decide if the page belongs to a food-supplier company (wholesale food

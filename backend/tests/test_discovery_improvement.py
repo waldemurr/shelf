@@ -1,4 +1,5 @@
 """Tests for the discovery search-improvement layer (prefilter + query parsing)."""
+
 from app.workers.discovery import generate_queries, generate_seed_sites, is_junk_url
 
 
@@ -26,10 +27,12 @@ async def test_generate_queries_parses_llm_json(monkeypatch):
 
     async def fake_chat_json(task, system, user, max_tokens=400):
         assert "Original query" in user
-        return JSONResult(ok=True, data={"queries": ["сахар оптом RU", "  ", "мука опт"]},
-                          mode="json_object")
+        return JSONResult(
+            ok=True, data={"queries": ["сахар оптом RU", "  ", "мука опт"]}, mode="json_object"
+        )
 
     import app.workers.discovery as d
+
     monkeypatch.setattr(d.llm, "chat_json", fake_chat_json)
     qs = await generate_queries("мука", "RU", ["reason: junk"], 3)
     assert qs == ["сахар оптом RU", "мука опт"]  # blanks dropped
@@ -42,6 +45,7 @@ async def test_generate_queries_tolerates_failure(monkeypatch):
         return JSONResult(ok=False, data={}, error="boom", mode="plain")
 
     import app.workers.discovery as d
+
     monkeypatch.setattr(d.llm, "chat_json", bad_chat_json)
     assert await generate_queries("мука", None, [], 3) == []
 
@@ -52,11 +56,19 @@ async def test_generate_seed_sites_normalizes_domains(monkeypatch):
     async def fake_chat_json(task, system, user, max_tokens=300):
         return JSONResult(
             ok=True,
-            data={"domains": ["https://www.OptFood.ru/", "opt-list.ru", "not a domain", "agrocomplex.ru"]},
+            data={
+                "domains": [
+                    "https://www.OptFood.ru/",
+                    "opt-list.ru",
+                    "not a domain",
+                    "agrocomplex.ru",
+                ]
+            },
             mode="json_object",
         )
 
     import app.workers.discovery as d
+
     monkeypatch.setattr(d.llm, "chat_json", fake_chat_json)
     domains = await generate_seed_sites("RU", 5)
     assert domains == ["optfood.ru", "opt-list.ru", "agrocomplex.ru"]
@@ -69,5 +81,6 @@ async def test_generate_seed_sites_tolerates_failure(monkeypatch):
         return JSONResult(ok=False, data={}, error="boom", mode="plain")
 
     import app.workers.discovery as d
+
     monkeypatch.setattr(d.llm, "chat_json", bad_chat_json)
     assert await generate_seed_sites(None, 3) == []

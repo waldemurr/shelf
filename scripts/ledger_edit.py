@@ -162,7 +162,7 @@ def run_validator(ledger: Path) -> int:
     ledger_check = here / "ledger_check.py"
     if ledger_check.exists():
         print(f"\n-> python {ledger_check}", file=sys.stderr)
-        return subprocess.call([sys.executable, str(ledger_check)])  # noqa: S603
+        return subprocess.call([sys.executable, str(ledger_check)])
 
     print("WARN: no validator (ledger_check.py) found, skipping", file=sys.stderr)
     return 0

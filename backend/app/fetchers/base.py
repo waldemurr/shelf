@@ -1,6 +1,8 @@
 from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import Protocol
+
 
 @dataclass
 class RawDoc:
@@ -9,6 +11,7 @@ class RawDoc:
     html: str
     fetched_at: str
     fetcher: str
+
 
 class Fetcher(Protocol):
     async def fetch(self, url: str) -> RawDoc: ...

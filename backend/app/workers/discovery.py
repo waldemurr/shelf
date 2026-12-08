@@ -29,11 +29,11 @@ def new_run_state(query: str, region: str | None) -> dict:
     return {
         "query": query,
         "region": region,
-        "sources_found": 0,   # total registered (new + existing) this run
+        "sources_found": 0,  # total registered (new + existing) this run
         "sources_new": 0,
         "sources_existing": 0,
         "rejected": 0,
-        "reasons": [],        # human-readable samples for query reformulation
+        "reasons": [],  # human-readable samples for query reformulation
         "queries_tried": [],
         "urls_fetched": 0,
         "camoufox_fallbacks": 0,
@@ -43,8 +43,8 @@ def new_run_state(query: str, region: str | None) -> dict:
         "seed_sites_verified": 0,
         "suppliers_partial": 0,
         "suppliers_full": 0,
-        "suppliers_multi_category": 0,   # R2: filled by enrich via record_enrich_stats
-        "unmapped_categories": {},       # R2: string -> count, merged by enrich
+        "suppliers_multi_category": 0,  # R2: filled by enrich via record_enrich_stats
+        "unmapped_categories": {},  # R2: string -> count, merged by enrich
         "second_hop_triggered": 0,
         "second_hop_success": 0,
     }
@@ -59,6 +59,7 @@ def finalize_stats(state: dict, started_ms: float, llm_usage: dict | None) -> di
         stats["llm"] = llm_usage
     return stats
 
+
 _UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/120.0 Safari/537.36"
@@ -67,13 +68,39 @@ _UA = (
 # Sites that will never be supplier sources — prefiltered before the LLM sees
 # them, so classifier calls and search rounds are not wasted on junk.
 _JUNK_HOSTS = {
-    "youtube.com", "youtu.be", "wikipedia.org", "wikimedia.org", "scribd.com",
-    "dzen.ru", "zen.yandex.ru", "vk.com", "ok.ru", "facebook.com",
-    "instagram.com", "t.me", "telegram.org", "twitter.com", "x.com",
-    "yandex.", "google.", "bing.com", "duckduckgo.com", "mojeek.com",
-    "multiurok.ru", "infourok.ru", "yaklass.by", "yaklass.ru", "ashi.ru",
-    "academia.edu", "researchgate.net", "pinterest.", "tiktok.com",
-    "reddit.com", "habr.com", "pikabu.ru", "livejournal.com",
+    "youtube.com",
+    "youtu.be",
+    "wikipedia.org",
+    "wikimedia.org",
+    "scribd.com",
+    "dzen.ru",
+    "zen.yandex.ru",
+    "vk.com",
+    "ok.ru",
+    "facebook.com",
+    "instagram.com",
+    "t.me",
+    "telegram.org",
+    "twitter.com",
+    "x.com",
+    "yandex.",
+    "google.",
+    "bing.com",
+    "duckduckgo.com",
+    "mojeek.com",
+    "multiurok.ru",
+    "infourok.ru",
+    "yaklass.by",
+    "yaklass.ru",
+    "ashi.ru",
+    "academia.edu",
+    "researchgate.net",
+    "pinterest.",
+    "tiktok.com",
+    "reddit.com",
+    "habr.com",
+    "pikabu.ru",
+    "livejournal.com",
 }
 _JUNK_SUFFIXES = (".pdf", ".doc", ".docx", ".ppt", ".pptx", ".xls", ".xlsx")
 
@@ -105,6 +132,7 @@ def is_junk_url(url: str) -> str | None:
 
 def _extract_urls_ddg(html: str, limit: int) -> list[str]:
     from bs4 import BeautifulSoup
+
     soup = BeautifulSoup(html, "lxml")
     urls: list[str] = []
     for a in soup.select("a.result__a, a.result-link"):
@@ -112,6 +140,7 @@ def _extract_urls_ddg(html: str, limit: int) -> list[str]:
         # DDG lite wraps results in /l/?uddg=<urlencoded>
         if "duckduckgo.com/l/" in href and "uddg=" in href:
             from urllib.parse import parse_qs, urlparse
+
             qs = parse_qs(urlparse(href).query)
             href = (qs.get("uddg") or [""])[0]
         if href.startswith("http"):
@@ -126,9 +155,11 @@ def _unwrap_bing_redirect(href: str) -> str:
     if "bing.com/ck/" not in href:
         return href
     from urllib.parse import parse_qs, urlparse
+
     u = (parse_qs(urlparse(href).query).get("u") or [""])[0]
     if u.startswith("a1"):
         import base64
+
         try:
             pad = u[2:] + "=" * (-len(u[2:]) % 4)
             return base64.urlsafe_b64decode(pad).decode("utf-8", "replace")
@@ -139,6 +170,7 @@ def _unwrap_bing_redirect(href: str) -> str:
 
 def _extract_urls_bing(html: str, limit: int) -> list[str]:
     from bs4 import BeautifulSoup
+
     soup = BeautifulSoup(html, "lxml")
     urls: list[str] = []
     for a in soup.select("li.b_algo h2 a[href], h2 a[href]"):
@@ -158,6 +190,7 @@ async def _candidate_urls(query: str, region: str | None) -> list[str]:
     serves junk). The httpx providers stay as cheap fallbacks.
     """
     from urllib.parse import quote_plus
+
     # Note: Bing ignores `site:` OR-syntax, so it gets a plain query.
     region_part = f" {region}" if region else ""
     ddg_q = f"{query} поставщик {region or ''} site:.ru OR site:.by OR site:.kz".strip()
@@ -165,16 +198,36 @@ async def _candidate_urls(query: str, region: str | None) -> list[str]:
 
     browser_providers: list[tuple[str, str, Callable[[str, int], list[str]]]] = [
         # DDG lite renders in a real browser where the http endpoint 202s us.
-        ("camoufox-ddg-lite", f"https://lite.duckduckgo.com/lite/?q={quote_plus(ddg_q)}",
-         _extract_urls_ddg),
-        ("camoufox-bing", f"https://www.bing.com/search?q={quote_plus(bing_q)}&setlang=ru&cc=RU",
-         _extract_urls_bing),
+        (
+            "camoufox-ddg-lite",
+            f"https://lite.duckduckgo.com/lite/?q={quote_plus(ddg_q)}",
+            _extract_urls_ddg,
+        ),
+        (
+            "camoufox-bing",
+            f"https://www.bing.com/search?q={quote_plus(bing_q)}&setlang=ru&cc=RU",
+            _extract_urls_bing,
+        ),
     ]
     http_providers: list[tuple[str, str, dict, Callable[[str, int], list[str]]]] = [
-        ("ddg-html", "https://html.duckduckgo.com/html/", {"data": {"q": ddg_q}}, _extract_urls_ddg),
-        ("ddg-lite", "https://lite.duckduckgo.com/lite/", {"data": {"q": ddg_q}}, _extract_urls_ddg),
-        ("bing-html", "https://www.bing.com/search",
-         {"params": {"q": bing_q, "setlang": "ru", "cc": "RU"}}, _extract_urls_bing),
+        (
+            "ddg-html",
+            "https://html.duckduckgo.com/html/",
+            {"data": {"q": ddg_q}},
+            _extract_urls_ddg,
+        ),
+        (
+            "ddg-lite",
+            "https://lite.duckduckgo.com/lite/",
+            {"data": {"q": ddg_q}},
+            _extract_urls_ddg,
+        ),
+        (
+            "bing-html",
+            "https://www.bing.com/search",
+            {"params": {"q": bing_q, "setlang": "ru", "cc": "RU"}},
+            _extract_urls_bing,
+        ),
     ]
 
     urls: list[str] = []
@@ -194,7 +247,9 @@ async def _candidate_urls(query: str, region: str | None) -> list[str]:
     for name, endpoint, kw, extractor in http_providers:
         try:
             doc = await _http._client.post(  # type: ignore[attr-defined]
-                endpoint, headers={"User-Agent": _UA}, **kw,
+                endpoint,
+                headers={"User-Agent": _UA},
+                **kw,
             )
         except Exception as e:
             logger.warning("discovery: search fetch failed provider=%s err=%s", name, e)
@@ -202,7 +257,8 @@ async def _candidate_urls(query: str, region: str | None) -> list[str]:
         if doc.status_code != 200:
             logger.warning(
                 "discovery: search anomaly provider=%s status=%d (bot challenge?)",
-                name, doc.status_code,
+                name,
+                doc.status_code,
             )
             continue
         urls = extractor(doc.text, settings.DISCOVER_MAX_URLS_PER_RUN)
@@ -229,7 +285,9 @@ async def _fetch_page(url: str, run_id: str, state: dict | None = None):
         reason = f"status={doc.status}" if doc is not None else "transport error"
         logger.info(
             "discovery[%s]: stage=fetch falling back to camoufox url=%s reason=%s",
-            run_id, url, reason,
+            run_id,
+            url,
+            reason,
         )
         try:
             cdoc = await _camoufox.fetch(url)
@@ -240,8 +298,9 @@ async def _fetch_page(url: str, run_id: str, state: dict | None = None):
     return doc
 
 
-async def generate_queries(original: str, region: str | None,
-                           rejected_sample: list[str], count: int) -> list[str]:
+async def generate_queries(
+    original: str, region: str | None, rejected_sample: list[str], count: int
+) -> list[str]:
     """LLM reformulations of the search query based on what was rejected."""
     prompt = (
         f"Original query: {original!r}\nRegion: {region or 'any'}\n"
@@ -255,13 +314,18 @@ async def generate_queries(original: str, region: str | None,
         logger.warning("discovery: query reformulation failed: %s", result.error)
         return []
     raw = result.data.get("queries")
-    queries = [q.strip() for q in raw if isinstance(q, str) and q.strip()] if isinstance(raw, list) else []
+    queries = (
+        [q.strip() for q in raw if isinstance(q, str) and q.strip()]
+        if isinstance(raw, list)
+        else []
+    )
     logger.info("discovery: reformulated queries=%s", queries)
     return queries[:count]
 
 
-async def _process_candidates(db, run_id: str, urls: list[str], seen: set[str],
-                              state: dict) -> None:
+async def _process_candidates(
+    db, run_id: str, urls: list[str], seen: set[str], state: dict
+) -> None:
     """Fetch + (prefilter) + classify each unseen URL; mutates state/seen."""
     for u in urls:
         if u in seen:
@@ -291,7 +355,8 @@ async def _process_candidates(db, run_id: str, urls: list[str], seen: set[str],
             continue
         try:
             result = await llm.chat_json(
-                "classifier", CLASSIFY_SYSTEM,
+                "classifier",
+                CLASSIFY_SYSTEM,
                 f"URL: {u}\n\nPAGE:\n{page.html[:4000]}",
                 max_tokens=256,
             )
@@ -303,7 +368,10 @@ async def _process_candidates(db, run_id: str, urls: list[str], seen: set[str],
         if not result.ok:
             logger.error(
                 "discovery[%s]: stage=classify unparseable url=%s mode=%s err=%s",
-                run_id, u, result.mode, result.error,
+                run_id,
+                u,
+                result.mode,
+                result.error,
             )
             state["rejected"] += 1
             state["reasons"].append(f"unparseable LLM output: {u}")
@@ -314,7 +382,10 @@ async def _process_candidates(db, run_id: str, urls: list[str], seen: set[str],
             reason = verdict.get("reason") or "no reason given"
             logger.info(
                 "discovery[%s]: stage=classify rejected url=%s confidence=%s reason=%s",
-                run_id, u, verdict.get("confidence"), reason,
+                run_id,
+                u,
+                verdict.get("confidence"),
+                reason,
             )
             state["rejected"] += 1
             state["reasons"].append(f"{u}: {reason}")
@@ -324,16 +395,28 @@ async def _process_candidates(db, run_id: str, urls: list[str], seen: set[str],
         if src:
             state["sources_found"] += 1
             state["sources_new"] += 1
-            hints = [h for h in (verdict.get("category_hints") or [])
-                     if isinstance(h, str) and h.strip()]
-            logger.info("discovery[%s]: stage=register accepted new url=%s source_id=%s (%d/%d) "
-                        "category_hints=%s",
-                        run_id, u, src.id, state["sources_found"],
-                        settings.DISCOVER_TARGET_SOURCES, hints or "[]")
-            await queue.enqueue(CRAWL_REQUESTS, {
-                "url": u, "source_id": str(src.id), "run_id": run_id,
-                "category_hints": hints,
-            })
+            hints = [
+                h for h in (verdict.get("category_hints") or []) if isinstance(h, str) and h.strip()
+            ]
+            logger.info(
+                "discovery[%s]: stage=register accepted new url=%s source_id=%s (%d/%d) "
+                "category_hints=%s",
+                run_id,
+                u,
+                src.id,
+                state["sources_found"],
+                settings.DISCOVER_TARGET_SOURCES,
+                hints or "[]",
+            )
+            await queue.enqueue(
+                CRAWL_REQUESTS,
+                {
+                    "url": u,
+                    "source_id": str(src.id),
+                    "run_id": run_id,
+                    "category_hints": hints,
+                },
+            )
             logger.info("discovery[%s]: stage=enqueue crawl url=%s", run_id, u)
         else:
             # URL already registered as a source by a previous run: not a bug,
@@ -366,8 +449,15 @@ async def generate_seed_sites(region: str | None, count: int) -> list[str]:
         logger.warning("discovery: seed-site generation failed: %s", result.error)
         return []
     raw = result.data.get("domains")
-    domains = [re.sub(r"^(https?://)?(www\.)?", "", d.strip().lower()).rstrip("/")
-               for d in raw if isinstance(d, str) and d.strip()] if isinstance(raw, list) else []
+    domains = (
+        [
+            re.sub(r"^(https?://)?(www\.)?", "", d.strip().lower()).rstrip("/")
+            for d in raw
+            if isinstance(d, str) and d.strip()
+        ]
+        if isinstance(raw, list)
+        else []
+    )
     domains = [d for d in domains if d and "." in d][:count]
     logger.info("discovery: LLM seed sites=%s", domains)
     return domains
@@ -376,7 +466,8 @@ async def generate_seed_sites(region: str | None, count: int) -> list[str]:
 async def try_seed_sites(db, run_id: str, state: dict, seen: set[str]) -> None:
     """Verify LLM-suggested supplier domains by fetching + classifying homepages."""
     domains = await generate_seed_sites(
-        state["region"], settings.DISCOVER_QUERIES_PER_ROUND * 2,
+        state["region"],
+        settings.DISCOVER_QUERIES_PER_ROUND * 2,
     )
     state["seed_sites_proposed"] += len(domains)
     urls = [f"https://{d}" for d in domains]
@@ -398,8 +489,13 @@ async def run_discovery(run_id: str):
         logger.info(
             "discovery[%s]: stage=collect query=%r region=%r provider=%s model=%s "
             "max_rounds=%d target=%d",
-            run_id, run.query, run.region, settings.LLM_BASE_URL, model,
-            settings.DISCOVER_MAX_ROUNDS, settings.DISCOVER_TARGET_SOURCES,
+            run_id,
+            run.query,
+            run.region,
+            settings.LLM_BASE_URL,
+            model,
+            settings.DISCOVER_MAX_ROUNDS,
+            settings.DISCOVER_TARGET_SOURCES,
         )
         run.status = "running"
         await db.commit()
@@ -413,15 +509,21 @@ async def run_discovery(run_id: str):
             round_rejected_before = state["rejected"]
             round_sources_before = state["sources_found"]
             for qi, q in enumerate(queries, 1):
-                logger.info("discovery[%s]: round=%d query=%d/%d %r",
-                            run_id, round_no, qi, len(queries), q)
+                logger.info(
+                    "discovery[%s]: round=%d query=%d/%d %r", run_id, round_no, qi, len(queries), q
+                )
                 try:
                     urls = await _candidate_urls(q, run.region)
                 except Exception as e:
                     logger.exception("discovery[%s]: stage=collect failed: %s", run_id, e)
                     urls = []
-                logger.info("discovery[%s]: stage=collect done round=%d query=%r urls=%d",
-                            run_id, round_no, q, len(urls))
+                logger.info(
+                    "discovery[%s]: stage=collect done round=%d query=%r urls=%d",
+                    run_id,
+                    round_no,
+                    q,
+                    len(urls),
+                )
                 await _process_candidates(db, run_id, urls, seen, state)
                 if state["sources_found"] >= settings.DISCOVER_TARGET_SOURCES:
                     break
@@ -429,15 +531,21 @@ async def run_discovery(run_id: str):
 
             logger.info(
                 "discovery[%s]: round=%d done accepted=%d rejected=%d total_sources=%d/%d",
-                run_id, round_no, state["sources_found"] - round_sources_before,
+                run_id,
+                round_no,
+                state["sources_found"] - round_sources_before,
                 state["rejected"] - round_rejected_before,
-                state["sources_found"], settings.DISCOVER_TARGET_SOURCES,
+                state["sources_found"],
+                settings.DISCOVER_TARGET_SOURCES,
             )
             if state["sources_found"] >= settings.DISCOVER_TARGET_SOURCES:
                 break
             if round_no < settings.DISCOVER_MAX_ROUNDS:
                 queries = await generate_queries(
-                    run.query, run.region, state["reasons"], settings.DISCOVER_QUERIES_PER_ROUND,
+                    run.query,
+                    run.region,
+                    state["reasons"],
+                    settings.DISCOVER_QUERIES_PER_ROUND,
                 )
                 if not queries:
                     logger.warning("discovery[%s]: no reformulated queries; stopping", run_id)
@@ -452,15 +560,22 @@ async def run_discovery(run_id: str):
             logger.warning(
                 "discovery[%s]: stage=summary sources_found=0 rounds=%d candidates=%d "
                 "rejected=%d reasons=%s",
-                run_id, settings.DISCOVER_MAX_ROUNDS, len(seen), state["rejected"],
+                run_id,
+                settings.DISCOVER_MAX_ROUNDS,
+                len(seen),
+                state["rejected"],
                 "; ".join(state["reasons"][:10]) or "none",
             )
         else:
             logger.info(
                 "discovery[%s]: stage=summary sources_found=%d new=%d existing=%d "
                 "candidates=%d rejected=%d",
-                run_id, state["sources_found"], state["sources_new"],
-                state["sources_existing"], len(seen), state["rejected"],
+                run_id,
+                state["sources_found"],
+                state["sources_new"],
+                state["sources_existing"],
+                len(seen),
+                state["rejected"],
             )
 
         run.sources_found = state["sources_found"]

@@ -1,4 +1,5 @@
 """§4: agent consent flow, unified contract, cache, rate limits."""
+
 import json
 
 import pytest
@@ -70,9 +71,11 @@ def agent_env(monkeypatch):
 @pytest.fixture()
 def no_llm(monkeypatch):
     """Filter extraction stubbed at the client level."""
+
     async def fake_chat_json(task, system, user, schema=None, max_tokens=200):
-        return JSONResult(ok=True, data={"q": user, "category": None, "region": None},
-                          mode="json_object")
+        return JSONResult(
+            ok=True, data={"q": user, "category": None, "region": None}, mode="json_object"
+        )
 
     monkeypatch.setattr(agent.llm, "chat_json", fake_chat_json)
 
@@ -86,26 +89,39 @@ def patch_caps(monkeypatch, tools: bool) -> None:
 
 # ---- tool-level consent ------------------------------------------------------
 
+
 async def test_start_discovery_refuses_without_confirm(agent_env, no_llm):
-    result = await agent._exec_tool(FakeDb(), "start_discovery",
-                                    {"query": "мука", "confirmed": True},
-                                    confirm_discovery=False, user_id="u1")
+    result = await agent._exec_tool(
+        FakeDb(),
+        "start_discovery",
+        {"query": "мука", "confirmed": True},
+        confirm_discovery=False,
+        user_id="u1",
+    )
     assert result["started"] is False
     assert "not confirmed" in result["refused"]
 
 
 async def test_start_discovery_refuses_without_tool_confirmed(agent_env, no_llm):
-    result = await agent._exec_tool(FakeDb(), "start_discovery",
-                                    {"query": "мука"},  # `confirmed` missing
-                                    confirm_discovery=True, user_id="u1")
+    result = await agent._exec_tool(
+        FakeDb(),
+        "start_discovery",
+        {"query": "мука"},  # `confirmed` missing
+        confirm_discovery=True,
+        user_id="u1",
+    )
     assert result["started"] is False
 
 
 async def test_confirmed_start_enqueues_run(agent_env, no_llm):
     redis, enqueued = agent_env
-    result = await agent._exec_tool(FakeDb(), "start_discovery",
-                                    {"query": "мука", "region": "RU", "confirmed": True},
-                                    confirm_discovery=True, user_id="u1")
+    result = await agent._exec_tool(
+        FakeDb(),
+        "start_discovery",
+        {"query": "мука", "region": "RU", "confirmed": True},
+        confirm_discovery=True,
+        user_id="u1",
+    )
     assert result["started"] is True
     assert result["run_id"]
     assert enqueued and enqueued[0][0] == "discover.requests"
@@ -113,26 +129,35 @@ async def test_confirmed_start_enqueues_run(agent_env, no_llm):
 
 
 async def test_propose_discovery_never_starts(agent_env, no_llm):
-    result = await agent._exec_tool(FakeDb(), "propose_discovery",
-                                    {"query": "мука", "rationale": "few results"},
-                                    confirm_discovery=True, user_id="u1")
-    assert result == {"proposed": True, "query": "мука", "region": None,
-                      "rationale": "few results"}
+    result = await agent._exec_tool(
+        FakeDb(),
+        "propose_discovery",
+        {"query": "мука", "rationale": "few results"},
+        confirm_discovery=True,
+        user_id="u1",
+    )
+    assert result == {"proposed": True, "query": "мука", "region": None, "rationale": "few results"}
 
 
 # ---- rate limit ---------------------------------------------------------------
+
 
 async def test_rate_limited_start_raises(agent_env, no_llm):
     redis, _ = agent_env
     redis.ttls["agent:discover:u1"] = 599
     with pytest.raises(agent.DiscoveryRateLimited) as exc:
-        await agent._exec_tool(FakeDb(), "start_discovery",
-                               {"query": "мука", "confirmed": True},
-                               confirm_discovery=True, user_id="u1")
+        await agent._exec_tool(
+            FakeDb(),
+            "start_discovery",
+            {"query": "мука", "confirmed": True},
+            confirm_discovery=True,
+            user_id="u1",
+        )
     assert exc.value.retry_after == 599
 
 
 # ---- unified contract ----------------------------------------------------------
+
 
 async def test_native_mode_proposes_and_stops(monkeypatch, agent_env, no_llm):
     """A low-yield situation leads to propose_discovery and NO start."""
@@ -142,14 +167,25 @@ async def test_native_mode_proposes_and_stops(monkeypatch, agent_env, no_llm):
 
     async def fake_chat(messages, model, temperature=0.2, tools=None, tool_choice=None):
         if len(messages) == 2:  # first call -> the model proposes
-            return {"tool_calls": [{
-                "id": "c1", "function": {"name": "propose_discovery",
-                                          "arguments": json.dumps({
-                                              "query": "мука", "region": "RU",
-                                              "rationale": "only 2 known suppliers"})}},
-            ], "content": ""}
-        return {"tool_calls": [],
-                "content": "Предлагаю запустить поиск новых поставщиков."}
+            return {
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "function": {
+                            "name": "propose_discovery",
+                            "arguments": json.dumps(
+                                {
+                                    "query": "мука",
+                                    "region": "RU",
+                                    "rationale": "only 2 known suppliers",
+                                }
+                            ),
+                        },
+                    },
+                ],
+                "content": "",
+            }
+        return {"tool_calls": [], "content": "Предлагаю запустить поиск новых поставщиков."}
 
     async def exec_propose(db, name, args, confirm, user_id):
         assert name == "propose_discovery"
@@ -158,11 +194,18 @@ async def test_native_mode_proposes_and_stops(monkeypatch, agent_env, no_llm):
     monkeypatch.setattr(agent.llm, "chat", fake_chat)
     monkeypatch.setattr(agent, "_exec_tool", exec_propose)
 
-    res = await agent.run_agent(FakeDb(), "где купить муку оптом?",
-                                confirm_discovery=False, user_id="u1")
+    res = await agent.run_agent(
+        FakeDb(), "где купить муку оптом?", confirm_discovery=False, user_id="u1"
+    )
     assert res["tool_mode"] == "native"
-    for key in ("action", "filters", "result", "rationale", "tool_mode",
-                "tools_unavailable_reason"):
+    for key in (
+        "action",
+        "filters",
+        "result",
+        "rationale",
+        "tool_mode",
+        "tools_unavailable_reason",
+    ):
         assert key in res
     assert res["action"] == "propose_discovery"
     assert res["result"]["proposed"] is True
@@ -176,42 +219,55 @@ async def test_fallback_mode_same_unified_shape(monkeypatch, agent_env, no_llm):
 
     async def fake_chat_json(task, system, user, schema=None, max_tokens=512):
         if "Extract structured search filters" in system:  # filter extraction call
-            return JSONResult(ok=True, data={"q": user, "category": None, "region": None},
-                              mode="json_object")
+            return JSONResult(
+                ok=True, data={"q": user, "category": None, "region": None}, mode="json_object"
+            )
         assert "propose_discovery" in system
-        return JSONResult(ok=True, data={
-            "action": "propose_discovery",
-            "params": {"query": "мука", "region": "RU"},
-            "rationale": "мало результатов",
-        }, mode="json_object")
+        return JSONResult(
+            ok=True,
+            data={
+                "action": "propose_discovery",
+                "params": {"query": "мука", "region": "RU"},
+                "rationale": "мало результатов",
+            },
+            mode="json_object",
+        )
 
     monkeypatch.setattr(agent.llm, "chat_json", fake_chat_json)
 
-    res = await agent.run_agent(FakeDb(), "мука оптом", confirm_discovery=False,
-                                user_id="u1")
+    res = await agent.run_agent(FakeDb(), "мука оптом", confirm_discovery=False, user_id="u1")
     assert res["tool_mode"] == "json_fallback"
     assert res["tools_unavailable_reason"] == "provider does not support function calling"
-    for key in ("action", "filters", "result", "rationale", "tool_mode",
-                "tools_unavailable_reason"):
+    for key in (
+        "action",
+        "filters",
+        "result",
+        "rationale",
+        "tool_mode",
+        "tools_unavailable_reason",
+    ):
         assert key in res
     assert res["action"] == "propose_discovery"
     assert res["result"]["proposed"] is True
 
 
-async def test_fallback_start_without_confirm_degrades_to_proposal(monkeypatch, agent_env,
-                                                                   no_llm):
+async def test_fallback_start_without_confirm_degrades_to_proposal(monkeypatch, agent_env, no_llm):
     patch_caps(monkeypatch, tools=False)
     _, enqueued = agent_env
 
     async def fake_chat_json(task, system, user, schema=None, max_tokens=512):
-        return JSONResult(ok=True, data={
-            "action": "start_discovery", "params": {"query": "мука"},
-            "rationale": "user seemed eager",
-        }, mode="json_object")
+        return JSONResult(
+            ok=True,
+            data={
+                "action": "start_discovery",
+                "params": {"query": "мука"},
+                "rationale": "user seemed eager",
+            },
+            mode="json_object",
+        )
 
     monkeypatch.setattr(agent.llm, "chat_json", fake_chat_json)
-    res = await agent.run_agent(FakeDb(), "мука оптом!!", confirm_discovery=False,
-                                user_id="u1")
+    res = await agent.run_agent(FakeDb(), "мука оптом!!", confirm_discovery=False, user_id="u1")
     assert res["action"] == "propose_discovery"  # refused and degraded to a proposal
     assert res["result"]["proposed"] is True
     assert not enqueued
@@ -219,14 +275,16 @@ async def test_fallback_start_without_confirm_degrades_to_proposal(monkeypatch, 
 
 # ---- filters cache ----------------------------------------------------------
 
+
 async def test_filters_cache_hit_skips_llm(monkeypatch, agent_env):
     redis, _ = agent_env
     calls = []
 
     async def fake_chat_json(task, system, user, schema=None, max_tokens=200):
         calls.append(user)
-        return JSONResult(ok=True, data={"q": user, "category": None, "region": None},
-                          mode="json_object")
+        return JSONResult(
+            ok=True, data={"q": user, "category": None, "region": None}, mode="json_object"
+        )
 
     monkeypatch.setattr(agent.llm, "chat_json", fake_chat_json)
 

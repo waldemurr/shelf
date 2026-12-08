@@ -1,8 +1,13 @@
 from __future__ import annotations
+
 import datetime as dt
+
 import httpx
+
 from app.core.config import settings
+
 from .base import RawDoc
+
 
 class HttpFetcher:
     def __init__(self, timeout: float = 20.0) -> None:

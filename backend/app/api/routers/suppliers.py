@@ -14,19 +14,23 @@ from app.workers.pipeline import resolve_category_terms
 
 router = APIRouter(prefix="/suppliers", tags=["suppliers"])
 
+
 async def _cards(db: AsyncSession, suppliers: list[Supplier]) -> list[dict]:
     """Base cards with a batched categories[] attachment (one query, no N+1)."""
     cats: dict[UUID, list[dict]] = {}
     if suppliers:
-        rows = (await db.execute(
-            select(SupplierCategory.supplier_id, Category.name_en, Category.name_ru)
-            .join(Category, Category.id == SupplierCategory.category_id)
-            .where(SupplierCategory.supplier_id.in_([s.id for s in suppliers]))
-            .order_by(Category.name_ru)
-        )).all()
+        rows = (
+            await db.execute(
+                select(SupplierCategory.supplier_id, Category.name_en, Category.name_ru)
+                .join(Category, Category.id == SupplierCategory.category_id)
+                .where(SupplierCategory.supplier_id.in_([s.id for s in suppliers]))
+                .order_by(Category.name_ru)
+            )
+        ).all()
         for sid, name_en, name_ru in rows:
             cats.setdefault(sid, []).append({"name_en": name_en, "name_ru": name_ru})
     return [{**_card(s), "categories": cats.get(s.id, [])} for s in suppliers]
+
 
 @router.get("")
 async def list_suppliers(
@@ -66,37 +70,70 @@ async def list_suppliers(
     order += [Supplier.data_completeness.desc().nullslast(), Supplier.created_at.desc()]
 
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
-    rows = (await db.execute(
-        stmt.order_by(*order).offset((page - 1) * page_size).limit(page_size)
-    )).scalars().all()
+    rows = (
+        (await db.execute(stmt.order_by(*order).offset((page - 1) * page_size).limit(page_size)))
+        .scalars()
+        .all()
+    )
 
-    db.add(SearchEvent(user_id=user.id if user else None, query=q,
-                       filters={"category": category, "region": region}, result_count=total))
+    db.add(
+        SearchEvent(
+            user_id=user.id if user else None,
+            query=q,
+            filters={"category": category, "region": region},
+            result_count=total,
+        )
+    )
     await db.commit()
 
     return {"total": total, "page": page, "items": await _cards(db, list(rows))}
 
+
 def _card(s: Supplier) -> dict:
     return {
-        "id": str(s.id), "name": s.name, "region": s.region, "city": s.city,
-        "website": s.website, "description": s.description,
+        "id": str(s.id),
+        "name": s.name,
+        "region": s.region,
+        "city": s.city,
+        "website": s.website,
+        "description": s.description,
         "price_value": float(s.price_value) if s.price_value is not None else None,
-        "price_currency": s.price_currency, "price_unit": s.price_unit,
-        "moq_text": s.moq_text, "data_completeness": float(s.data_completeness or 0),
+        "price_currency": s.price_currency,
+        "price_unit": s.price_unit,
+        "moq_text": s.moq_text,
+        "data_completeness": float(s.data_completeness or 0),
         "source_url": s.source_url,
     }
+
 
 @router.get("/{supplier_id}")
 async def get_supplier(supplier_id: UUID, db: AsyncSession = Depends(get_db)):
     s = await db.get(Supplier, supplier_id)
     if not s:
         raise HTTPException(404, "not found")
-    contacts = (await db.execute(select(SupplierContact).where(SupplierContact.supplier_id == s.id))).scalars().all()
-    cats = (await db.execute(
-        select(Category).join(SupplierCategory, SupplierCategory.category_id == Category.id)
-        .where(SupplierCategory.supplier_id == s.id).order_by(Category.name_ru)
-    )).scalars().all()
-    return {**_card(s),
-            "categories": [{"name_en": c.name_en, "name_ru": c.name_ru} for c in cats],
-            "contacts": [{"type": c.type, "value": c.value, "is_verified": c.is_verified} for c in contacts],
-            "certificates": s.certificates, "delivery_terms": s.delivery_terms}
+    contacts = (
+        (await db.execute(select(SupplierContact).where(SupplierContact.supplier_id == s.id)))
+        .scalars()
+        .all()
+    )
+    cats = (
+        (
+            await db.execute(
+                select(Category)
+                .join(SupplierCategory, SupplierCategory.category_id == Category.id)
+                .where(SupplierCategory.supplier_id == s.id)
+                .order_by(Category.name_ru)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return {
+        **_card(s),
+        "categories": [{"name_en": c.name_en, "name_ru": c.name_ru} for c in cats],
+        "contacts": [
+            {"type": c.type, "value": c.value, "is_verified": c.is_verified} for c in contacts
+        ],
+        "certificates": s.certificates,
+        "delivery_terms": s.delivery_terms,
+    }

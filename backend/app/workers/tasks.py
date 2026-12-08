@@ -22,8 +22,10 @@ logger = logging.getLogger(__name__)
 _http = HttpFetcher()
 _camoufox = CamoufoxFetcher()
 
+
 def _pick_fetcher(enable_camoufox: bool):
     return _camoufox if (enable_camoufox and settings.ENABLE_CAMOUFOX) else _http
+
 
 async def job_crawl(ctx, payload: dict):
     url = payload["url"]
@@ -31,26 +33,49 @@ async def job_crawl(ctx, payload: dict):
     fetcher = _pick_fetcher(enable_cf)
     doc = await fetcher.fetch(url)
     async with SessionLocal() as db:
-        db.add(CrawlJob(source_id=payload.get("source_id"), status="done",
-                        payload={"url": url, "status": doc.status}, attempts=1))
+        db.add(
+            CrawlJob(
+                source_id=payload.get("source_id"),
+                status="done",
+                payload={"url": url, "status": doc.status},
+                attempts=1,
+            )
+        )
         await db.commit()
     # chain: hand off to extraction (run_id carried so enrich can update run stats;
     # category_hints from the classifier let a category-less homepage still map
     # onto the taxonomy)
     from app.queue.redis_arq import queue
     from app.queue.topics import SUPPLIER_ENRICH
-    await queue.enqueue(SUPPLIER_ENRICH, {
-        "url": url, "html": doc.html[:200_000], "run_id": payload.get("run_id"),
-        "source_id": payload.get("source_id"),
-        "category_hints": payload.get("category_hints") or [],
-    })
+
+    await queue.enqueue(
+        SUPPLIER_ENRICH,
+        {
+            "url": url,
+            "html": doc.html[:200_000],
+            "run_id": payload.get("run_id"),
+            "source_id": payload.get("source_id"),
+            "category_hints": payload.get("category_hints") or [],
+        },
+    )
+
 
 async def job_crawl_result(ctx, payload: dict):
     return {"ok": True}
 
 
-SECOND_HOP_MERGE_FIELDS = ["description", "region", "city", "website", "moq_text",
-                           "delivery_terms", "price_value", "price_currency", "price_unit"]
+SECOND_HOP_MERGE_FIELDS = [
+    "description",
+    "region",
+    "city",
+    "website",
+    "moq_text",
+    "delivery_terms",
+    "price_value",
+    "price_currency",
+    "price_unit",
+]
+
 
 def _merge_extraction(first: dict, second: dict) -> dict:
     """Non-destructive merge: first-hop values win when present (they came from
@@ -64,8 +89,9 @@ def _merge_extraction(first: dict, second: dict) -> dict:
         b = second.get(k) or []
         if isinstance(a, list) and isinstance(b, list):
             seen = {json.dumps(x, sort_keys=True, ensure_ascii=False) for x in a}
-            merged[k] = a + [x for x in b
-                             if json.dumps(x, sort_keys=True, ensure_ascii=False) not in seen]
+            merged[k] = a + [
+                x for x in b if json.dumps(x, sort_keys=True, ensure_ascii=False) not in seen
+            ]
     # a partial homepage completed by a deeper page is no longer partial
     if merged.get("partial") and second.get("partial") is False:
         merged["partial"] = False
@@ -79,6 +105,7 @@ def _second_hop_paths() -> list[str]:
 async def _second_hop_url(base_url: str) -> str | None:
     """First existing standard contact path on the same domain (HEAD-checked)."""
     from urllib.parse import urlsplit
+
     parts = urlsplit(base_url)
     root = f"{parts.scheme or 'https'}://{parts.netloc}"
     for path in _second_hop_paths():
@@ -94,10 +121,14 @@ async def _second_hop_url(base_url: str) -> str | None:
 
 async def _extract(url: str, html: str) -> dict | None:
     """One LLM extraction call; None when the output is unusable."""
-    user_prompt = f"URL: {url}\n\nExtract per schema:\n{EXTRACT_SCHEMA}\n\nPAGE TEXT:\n{html[:12000]}"
+    user_prompt = (
+        f"URL: {url}\n\nExtract per schema:\n{EXTRACT_SCHEMA}\n\nPAGE TEXT:\n{html[:12000]}"
+    )
     result = await llm.chat_json("extraction", EXTRACT_SYSTEM, user_prompt, schema=EXTRACT_SCHEMA)
     if not result.ok:
-        logger.error("enrich: extraction unusable url=%s mode=%s err=%s", url, result.mode, result.error)
+        logger.error(
+            "enrich: extraction unusable url=%s mode=%s err=%s", url, result.mode, result.error
+        )
         return None
     return result.data
 
@@ -108,15 +139,19 @@ async def job_enrich(ctx, payload: dict):
     run_id = payload.get("run_id")
     stats_delta: dict = {}
     model = settings.LLM_MODEL_EXTRACTION or settings.LLM_MODEL
-    logger.info("enrich: stage=extract url=%s provider=%s model=%s html_chars=%d",
-                url, settings.LLM_BASE_URL, model, len(html))
+    logger.info(
+        "enrich: stage=extract url=%s provider=%s model=%s html_chars=%d",
+        url,
+        settings.LLM_BASE_URL,
+        model,
+        len(html),
+    )
 
     data = await _extract(url, html)
     if data is None:
         return {"ok": False}
     if not data.get("is_supplier_page", True):
-        logger.info("enrich: not a supplier page url=%s confidence=%s",
-                    url, data.get("confidence"))
+        logger.info("enrich: not a supplier page url=%s confidence=%s", url, data.get("confidence"))
         return {"ok": False}
 
     # Homepage-only pages usually lack contacts/region: crawl one standard
@@ -128,8 +163,9 @@ async def job_enrich(ctx, payload: dict):
         second_hop = await _second_hop_url(url)
         if second_hop:
             stats_delta["second_hop_triggered"] = 1
-            logger.info("enrich: stage=second_hop url=%s fields=%d target=%s",
-                        url, fields, second_hop)
+            logger.info(
+                "enrich: stage=second_hop url=%s fields=%d target=%s", url, fields, second_hop
+            )
             try:
                 doc = await _http.fetch(second_hop)
                 if doc.status == 200:
@@ -171,8 +207,14 @@ async def job_enrich(ctx, payload: dict):
     logger.info(
         "enrich source_id=%s stage=done fields=%d ok=true second_hop=%s final_partial=%s "
         "name=%r url=%s categories=%d unmapped=%d",
-        payload.get("source_id"), supplier_field_count(data),
-        bool(second_hop), final_partial, data.get("name"), url, n_cats, len(unmapped),
+        payload.get("source_id"),
+        supplier_field_count(data),
+        bool(second_hop),
+        final_partial,
+        data.get("name"),
+        url,
+        n_cats,
+        len(unmapped),
     )
     try:
         await record_enrich_stats(run_id, stats_delta)
@@ -180,12 +222,16 @@ async def job_enrich(ctx, payload: dict):
         logger.warning("enrich: stats update failed run_id=%s err=%s", run_id, e)
     return {"ok": True}
 
+
 async def job_discover(ctx, payload: dict):
     from app.workers.discovery import run_discovery
+
     await run_discovery(payload["run_id"])
+
 
 async def job_index(ctx, payload: dict):
     return {"ok": True}
+
 
 async def job_dlq(ctx, payload: dict):
     logger.error("dlq", extra={"payload": payload})

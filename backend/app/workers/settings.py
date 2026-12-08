@@ -1,10 +1,17 @@
 from __future__ import annotations
+
 import logging
 
 from arq.connections import RedisSettings
+
 from app.core.config import settings
 from app.workers.tasks import (
-    job_crawl, job_crawl_result, job_enrich, job_discover, job_index, job_dlq,
+    job_crawl,
+    job_crawl_result,
+    job_discover,
+    job_dlq,
+    job_enrich,
+    job_index,
 )
 
 # arq's CLI installs its own dictConfig that leaves non-arq loggers at WARNING;
@@ -14,6 +21,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s %(message)s",
     force=True,
 )
+
 
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(settings.REDIS_URL)

@@ -1,5 +1,6 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -66,7 +67,9 @@ class Settings(BaseSettings):
     # discovered source registers but no supplier row is ever created.
     ENRICH_SECOND_HOP: bool = True
     ENRICH_MIN_FIELDS: int = 3
-    ENRICH_SECOND_HOP_PATHS: str = "/contacts,/contact,/about,/o-kompanii,/catalog,/produkty,/kontakty"
+    ENRICH_SECOND_HOP_PATHS: str = (
+        "/contacts,/contact,/about,/o-kompanii,/catalog,/produkty,/kontakty"
+    )
 
     # ---- Agent ----
     # (query, region) -> filters cache, so repeated asks skip the extraction call.
@@ -86,5 +89,6 @@ class Settings(BaseSettings):
             f"postgresql+asyncpg://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}"
             f"@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
         )
+
 
 settings = Settings()

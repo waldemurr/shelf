@@ -1,4 +1,5 @@
 """Unit tests for the tolerant JSON extractor."""
+
 from app.ai.json_utils import extract_json
 
 
@@ -7,7 +8,7 @@ def test_plain_object():
 
 
 def test_markdown_fences():
-    text = "Here you go:\n```json\n{\"a\": 1, \"b\": [2, 3]}\n```\nHope that helps!"
+    text = 'Here you go:\n```json\n{"a": 1, "b": [2, 3]}\n```\nHope that helps!'
     assert extract_json(text) == {"a": 1, "b": [2, 3]}
 
 
@@ -26,7 +27,7 @@ def test_first_brace_to_last_brace():
 
 
 def test_nested_arrays():
-    assert extract_json('junk [1, [2, 3]] junk') == [1, [2, 3]]
+    assert extract_json("junk [1, [2, 3]] junk") == [1, [2, 3]]
 
 
 def test_garbage_returns_none():

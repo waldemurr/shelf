@@ -6,6 +6,7 @@ Usage (inside api container or backend venv):
 Sends one plain chat request and one JSON-mode request; prints provider,
 base_url, model and pass/fail per capability (chat, json, tools).
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -18,10 +19,12 @@ from app.core.config import settings
 
 async def main() -> int:
     print(f"base_url = {settings.LLM_BASE_URL}")
-    print(f"model    = {settings.LLM_MODEL} "
-          f"(extraction={settings.LLM_MODEL_EXTRACTION or '-'}, "
-          f"classifier={settings.LLM_MODEL_CLASSIFIER or '-'}, "
-          f"agent={settings.LLM_MODEL_AGENT or '-'})")
+    print(
+        f"model    = {settings.LLM_MODEL} "
+        f"(extraction={settings.LLM_MODEL_EXTRACTION or '-'}, "
+        f"classifier={settings.LLM_MODEL_CLASSIFIER or '-'}, "
+        f"agent={settings.LLM_MODEL_AGENT or '-'})"
+    )
     print(f"api_key  = {'set' if settings.LLM_API_KEY else 'EMPTY'}")
 
     caps = await llm.probe_capabilities(force=True)
@@ -37,8 +40,10 @@ async def main() -> int:
         try:
             res = await llm.chat_json("agent", "Return JSON only.", 'Say hi as {"msg": "..."}')
             ok = res.ok and isinstance(res.data, dict)
-            print(f"json round-trip = {'PASS' if ok else 'FAIL'} "
-                  f"(mode={res.mode}, data={json.dumps(res.data, ensure_ascii=False)[:120]})")
+            print(
+                f"json round-trip = {'PASS' if ok else 'FAIL'} "
+                f"(mode={res.mode}, data={json.dumps(res.data, ensure_ascii=False)[:120]})"
+            )
             verdict = ok
         except LLMError as e:
             print(f"json round-trip = FAIL ({e})")

@@ -5,6 +5,7 @@ is treated as opaque standard OpenAI wire format; no provider-specific headers,
 URLs, or extras are sent. Capabilities (json_object / json_schema / tools) are
 probed once and cached, with manual overrides via settings.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -32,6 +33,7 @@ TASK_MODEL_KEYS = {
 
 # ---- per-run usage accounting ------------------------------------------------
 
+
 @dataclass
 class LLMUsage:
     """Accumulated LLM usage for one logical run (e.g. a discovery run)."""
@@ -44,14 +46,17 @@ class LLMUsage:
 
     def as_dict(self) -> dict[str, Any]:
         return {
-            "calls": self.calls, "tokens_in": self.tokens_in,
-            "tokens_out": self.tokens_out, "errors": self.errors,
+            "calls": self.calls,
+            "tokens_in": self.tokens_in,
+            "tokens_out": self.tokens_out,
+            "errors": self.errors,
             "calls_by_task": dict(self.detail),
         }
 
 
 _usage_var: contextvars.ContextVar[LLMUsage | None] = contextvars.ContextVar(
-    "llm_usage", default=None,
+    "llm_usage",
+    default=None,
 )
 
 
@@ -78,6 +83,7 @@ def current_usage() -> LLMUsage | None:
 
 
 # ---- typed errors ----------------------------------------------------------
+
 
 class LLMConfigError(RuntimeError):
     """Configuration is missing or contradictory (fail fast, actionable message)."""
@@ -134,6 +140,7 @@ class Capabilities:
 
 
 # ---- host classification ---------------------------------------------------
+
 
 def is_local_host(base_url: str) -> bool:
     """True when the endpoint is local/private, so an empty API key is allowed."""
@@ -195,10 +202,15 @@ def _tri(flag: str | None) -> bool | None:
 class LLMClient:
     """Single async client for the whole app. Any OpenAI-compatible server works."""
 
-    def __init__(self, base_url: str | None = None, api_key: str | None = None,
-                 model: str | None = None, timeout: float | None = None,
-                 retries: int | None = None,
-                 http_client: httpx.AsyncClient | None = None) -> None:
+    def __init__(
+        self,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        model: str | None = None,
+        timeout: float | None = None,
+        retries: int | None = None,
+        http_client: httpx.AsyncClient | None = None,
+    ) -> None:
         self.base_url = (base_url if base_url is not None else settings.LLM_BASE_URL).rstrip("/")
         self.api_key = api_key if api_key is not None else settings.LLM_API_KEY
         self.model = model if model is not None else settings.LLM_MODEL
@@ -247,7 +259,9 @@ class LLMClient:
                 if resp.status_code == 429:
                     last_err = LLMRateLimitError(f"LLM rate limited (429): {resp.text[:200]}")
                 elif resp.status_code >= 500:
-                    last_err = LLMServerError(f"LLM server error {resp.status_code}: {resp.text[:200]}")
+                    last_err = LLMServerError(
+                        f"LLM server error {resp.status_code}: {resp.text[:200]}"
+                    )
                 elif resp.status_code >= 400:
                     # 4xx (bad model, unsupported param, ...) is not retryable.
                     raise LLMError(f"LLM request rejected {resp.status_code}: {resp.text[:300]}")
@@ -349,7 +363,10 @@ class LLMClient:
             try:
                 msg = await self.chat(
                     [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                    model, temperature=0.1, max_tokens=max_tokens, response_format=response_format,
+                    model,
+                    temperature=0.1,
+                    max_tokens=max_tokens,
+                    response_format=response_format,
                 )
                 return self._parse_json_message(msg, mode)
             except LLMError as e:
@@ -369,8 +386,13 @@ class LLMClient:
             {"role": "user", "content": user},
         ]
         try:
-            msg = await self.chat(messages, model, temperature=0.1, max_tokens=max_tokens,
-                                  response_format=response_format)
+            msg = await self.chat(
+                messages,
+                model,
+                temperature=0.1,
+                max_tokens=max_tokens,
+                response_format=response_format,
+            )
         except LLMError as e:
             logger.error("chat_json failed task=%s model=%s: %s", task, model, e)
             return JSONResult(ok=False, data={}, error=str(e), mode=mode)
@@ -381,7 +403,9 @@ class LLMClient:
         parsed = extract_json(content if isinstance(content, str) else None)
         if not isinstance(parsed, dict):
             logger.error("LLM returned unparseable JSON (mode=%s): %.200r", mode, content)
-            return JSONResult(ok=False, data={}, error="malformed or non-JSON LLM output", mode=mode)
+            return JSONResult(
+                ok=False, data={}, error="malformed or non-JSON LLM output", mode=mode
+            )
         return JSONResult(ok=True, data=parsed, mode=mode)
 
     # -- capability probing ------------------------------------------------------
@@ -418,28 +442,35 @@ class LLMClient:
 
             caps.json_object = await self._probe_response_format("json_object", model)
             caps.json_schema = (
-                schema_override if schema_override is not None
+                schema_override
+                if schema_override is not None
                 else await self._probe_response_format("json_schema", model)
             )
             caps.tools = (
-                tools_override if tools_override is not None
-                else await self._probe_tools(model)
+                tools_override if tools_override is not None else await self._probe_tools(model)
             )
             self._caps = caps
             logger.info(
                 "LLM provider ready: base_url=%s model=%s json=%s tools=%s",
-                self.base_url, model, caps.json_mode(), caps.tools,
+                self.base_url,
+                model,
+                caps.json_mode(),
+                caps.tools,
             )
             return caps
 
     async def _probe_response_format(self, kind: str, model: str) -> bool:
         rf = (
-            {"type": "json_object"} if kind == "json_object"
-            else {"type": "json_schema", "json_schema": {
-                "name": "probe",
-                "schema": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
-                "strict": True,
-            }}
+            {"type": "json_object"}
+            if kind == "json_object"
+            else {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "probe",
+                    "schema": {"type": "object", "properties": {"ok": {"type": "boolean"}}},
+                    "strict": True,
+                },
+            }
         )
         try:
             await self._probe_call(rf, model)
@@ -449,20 +480,30 @@ class LLMClient:
 
     async def _probe_tools(self, model: str) -> bool:
         try:
-            await self._probe_call(None, model, tools=[{
-                "type": "function",
-                "function": {
-                    "name": "noop",
-                    "description": "probe",
-                    "parameters": {"type": "object", "properties": {}},
-                },
-            }])
+            await self._probe_call(
+                None,
+                model,
+                tools=[
+                    {
+                        "type": "function",
+                        "function": {
+                            "name": "noop",
+                            "description": "probe",
+                            "parameters": {"type": "object", "properties": {}},
+                        },
+                    }
+                ],
+            )
             return True
         except LLMError:
             return False
 
-    async def _probe_call(self, response_format: dict[str, Any] | None, model: str,
-                               tools: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    async def _probe_call(
+        self,
+        response_format: dict[str, Any] | None,
+        model: str,
+        tools: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         payload: dict[str, Any] = {
             "model": model,
             "messages": [{"role": "user", "content": "ping"}],

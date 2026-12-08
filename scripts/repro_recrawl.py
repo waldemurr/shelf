@@ -4,7 +4,9 @@ extraction dict must not raise IntegrityError on supplier_categories_pkey.
 Usage: (docker compose up -d postgres) && \\
   POSTGRES_HOST=localhost POSTGRES_PORT=5432 uv run python scripts/repro_recrawl.py
 """
+
 from __future__ import annotations
+
 import asyncio
 
 from sqlalchemy import select
@@ -30,20 +32,28 @@ async def main() -> None:
         await conn.run_sync(Base.metadata.create_all)
     async with SessionLocal() as db:
         # clean slate for this repro
-        stale = (await db.execute(
-            select(Supplier).where(Supplier.normalized_name == NORM)
-        )).scalars().all()
+        stale = (
+            (await db.execute(select(Supplier).where(Supplier.normalized_name == NORM)))
+            .scalars()
+            .all()
+        )
         for s in stale:
-            for sc in (await db.execute(
-                select(SupplierCategory).where(SupplierCategory.supplier_id == s.id)
-            )).scalars().all():
+            for sc in (
+                (
+                    await db.execute(
+                        select(SupplierCategory).where(SupplierCategory.supplier_id == s.id)
+                    )
+                )
+                .scalars()
+                .all()
+            ):
                 await db.delete(sc)
             await db.delete(s)
         await db.commit()
 
-        await upsert_supplier_from_extraction(db, DATA, URL)   # first crawl
+        await upsert_supplier_from_extraction(db, DATA, URL)  # first crawl
         await db.commit()
-        await upsert_supplier_from_extraction(db, DATA, URL)   # re-crawl: used to raise
+        await upsert_supplier_from_extraction(db, DATA, URL)  # re-crawl: used to raise
         await db.commit()
         print("OK: re-crawl committed without IntegrityError")
 

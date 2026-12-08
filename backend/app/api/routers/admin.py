@@ -1,6 +1,7 @@
 from __future__ import annotations
+
 import statistics
-from datetime import UTC, datetime
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
@@ -48,7 +49,8 @@ async def discovery_stats(
         if not vals:
             return None
         return {
-            "n": len(vals), "mean": round(statistics.fmean(vals), 2),
+            "n": len(vals),
+            "mean": round(statistics.fmean(vals), 2),
             "median": round(statistics.median(vals), 2),
         }
 

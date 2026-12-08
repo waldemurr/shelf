@@ -2,6 +2,7 @@
 
 All browser interaction is faked; only the wiring is under test.
 """
+
 import pytest
 
 import app.workers.discovery as d
@@ -10,8 +11,7 @@ from app.fetchers.base import RawDoc
 
 
 def _doc(html: str, status: int = 200, fetcher: str = "http") -> RawDoc:
-    return RawDoc(url="http://x", status=status, html=html,
-                  fetched_at="now", fetcher=fetcher)
+    return RawDoc(url="http://x", status=status, html=html, fetched_at="now", fetcher=fetcher)
 
 
 async def test_browser_search_provider_used_first(monkeypatch):

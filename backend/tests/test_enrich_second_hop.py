@@ -1,11 +1,11 @@
 """§5: partial suppliers from homepages + single second-hop contact crawl."""
+
 import httpx
 import pytest
 
 import app.workers.tasks as tasks
 from app.workers.pipeline import supplier_field_count
 from app.workers.tasks import _merge_extraction
-
 
 HOMEPAGE_HTML = """<html><body>
 <h1>ООО «ОптПродукт» — оптовая поставка продуктов</h1>
@@ -22,17 +22,27 @@ CONTACTS_HTML = """<html><body>
 
 def _home_extraction() -> dict:
     return {
-        "name": "ООО «ОптПродукт»", "description": None, "region": "Москва",
-        "city": None, "website": None,
+        "name": "ООО «ОптПродукт»",
+        "description": None,
+        "region": "Москва",
+        "city": None,
+        "website": None,
         "contacts": [{"type": "phone", "value": "+7 (495) 111-22-33"}],
-        "categories": [], "price_value": None, "price_currency": None,
-        "price_unit": None, "moq_text": None, "certificates": [],
-        "delivery_terms": None, "partial": True, "is_supplier_page": True,
+        "categories": [],
+        "price_value": None,
+        "price_currency": None,
+        "price_unit": None,
+        "moq_text": None,
+        "certificates": [],
+        "delivery_terms": None,
+        "partial": True,
+        "is_supplier_page": True,
         "confidence": 0.8,
     }
 
 
 # ---- merge logic --------------------------------------------------------------
+
 
 def test_supplier_field_count_lists_count():
     data = _home_extraction()
@@ -46,26 +56,30 @@ def test_merge_prefers_first_hop_and_unions_lists():
     first = _home_extraction()
     second = {
         "name": "Другое имя",  # must NOT override
-        "city": "Москва", "delivery_terms": "Доставка по РФ",
+        "city": "Москва",
+        "delivery_terms": "Доставка по РФ",
         "moq_text": "от 10000 руб.",
-        "contacts": [{"type": "phone", "value": "+7 (495) 111-22-33"},
-                     {"type": "email", "value": "sales@optprodukt.ru"}],
+        "contacts": [
+            {"type": "phone", "value": "+7 (495) 111-22-33"},
+            {"type": "email", "value": "sales@optprodukt.ru"},
+        ],
         "categories": ["мука", "сахар"],
         "partial": False,
     }
     merged = _merge_extraction(first, second)
-    assert merged["name"] == first["name"]          # first hop wins
-    assert merged["city"] == "Москва"               # gap filled by second hop
+    assert merged["name"] == first["name"]  # first hop wins
+    assert merged["city"] == "Москва"  # gap filled by second hop
     assert merged["delivery_terms"] == "Доставка по РФ"
     assert merged["moq_text"] == "от 10000 руб."
     assert {"email", "phone"} == {c["type"] for c in merged["contacts"]}
     assert sorted(merged["categories"]) == ["мука", "сахар"]
-    assert merged["partial"] is False               # completed card
+    assert merged["partial"] is False  # completed card
     # the first dict is never mutated
     assert first["city"] is None and first["partial"] is True
 
 
 # ---- second-hop orchestration ---------------------------------------------------
+
 
 class _FakeResponse:
     def __init__(self, status_code: int, text: str = "") -> None:
@@ -118,6 +132,7 @@ def _stub_fetch(monkeypatch, heads: dict, gets: dict):
         if url in gets:
             page = gets[url]
             from app.fetchers.base import RawDoc
+
             return RawDoc(url=url, status=200, html=page, fetched_at="now", fetcher="http")
         raise httpx.ConnectError("nope")
 
@@ -128,26 +143,34 @@ def _stub_fetch(monkeypatch, heads: dict, gets: dict):
 async def test_homepage_becomes_partial_supplier_with_second_hop(monkeypatch, enrich_env):
     upserted, stats = enrich_env
     contacts_url = "https://optprodukt.ru/contacts"
-    _stub_llm(monkeypatch, {
-        "https://optprodukt.ru/": _home_extraction(),
-        contacts_url: {
-            "name": "ООО «ОптПродукт»", "region": "Московская область",
-            "city": "Москва", "delivery_terms": "Доставка по РФ",
-            "contacts": [{"type": "email", "value": "sales@optprodukt.ru"}],
-            "categories": ["мука"], "partial": False, "is_supplier_page": True,
+    _stub_llm(
+        monkeypatch,
+        {
+            "https://optprodukt.ru/": _home_extraction(),
+            contacts_url: {
+                "name": "ООО «ОптПродукт»",
+                "region": "Московская область",
+                "city": "Москва",
+                "delivery_terms": "Доставка по РФ",
+                "contacts": [{"type": "email", "value": "sales@optprodukt.ru"}],
+                "categories": ["мука"],
+                "partial": False,
+                "is_supplier_page": True,
+            },
         },
-    })
+    )
     _stub_fetch(monkeypatch, heads={contacts_url: 200}, gets={contacts_url: CONTACTS_HTML})
 
     res = await tasks.job_enrich({}, {"url": "https://optprodukt.ru/", "run_id": "run-9"})
     assert res == {"ok": True}
     assert len(upserted) == 1
     data, source_url, meta = upserted[0]
-    assert meta["partial"] is False                       # completed by the second hop
+    assert meta["partial"] is False  # completed by the second hop
     assert meta["second_hop_url"] == contacts_url
     assert data["city"] == "Москва"
-    assert stats == [("run-9", {"second_hop_triggered": 1, "second_hop_success": 1,
-                                "suppliers_full": 1})]
+    assert stats == [
+        ("run-9", {"second_hop_triggered": 1, "second_hop_success": 1, "suppliers_full": 1})
+    ]
 
 
 async def test_homepage_with_few_fields_stays_partial_without_hop(monkeypatch, enrich_env):
@@ -158,15 +181,18 @@ async def test_homepage_with_few_fields_stays_partial_without_hop(monkeypatch, e
     res = await tasks.job_enrich({}, {"url": "https://onlyhome.ru/", "run_id": "run-8"})
     assert res == {"ok": True}
     data, _, meta = upserted[0]
-    assert meta["partial"] is True                        # partial card still upserted
+    assert meta["partial"] is True  # partial card still upserted
     assert "second_hop_url" not in meta
     assert stats == [("run-8", {"suppliers_partial": 1})]
 
 
 async def test_no_second_hop_when_fields_sufficient(monkeypatch, enrich_env):
     upserted, stats = enrich_env
-    rich = _home_extraction() | {"city": "Москва", "categories": ["мука"],
-                                 "delivery_terms": "по РФ"}
+    rich = _home_extraction() | {
+        "city": "Москва",
+        "categories": ["мука"],
+        "delivery_terms": "по РФ",
+    }
     _stub_llm(monkeypatch, {"https://richshop.ru/": rich})
     heads: dict = {}
 

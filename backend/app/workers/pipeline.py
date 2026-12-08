@@ -13,11 +13,13 @@ from app.db.models import Category, Source, Supplier, SupplierCategory, Supplier
 def _norm(name: str) -> str:
     return re.sub(r"\s+", " ", name.lower()).strip()
 
+
 def _norm_term(name: str) -> str:
     """Normalize a category string for synonym matching (ё→е, punctuation dropped)."""
     s = name.lower().replace("ё", "е")
     s = re.sub(r"[^\w\s]", " ", s)
     return re.sub(r"\s+", " ", s).strip()
+
 
 async def match_categories(db: AsyncSession, names: list[str]) -> tuple[list[Category], list[str]]:
     """Map extracted category strings onto existing categories via names/synonyms.
@@ -48,11 +50,16 @@ async def match_categories(db: AsyncSession, names: list[str]) -> tuple[list[Cat
             unmapped.append(raw.strip())
     return matched, unmapped
 
+
 async def count_supplier_categories(db: AsyncSession, supplier_id) -> int:
-    return (await db.execute(
-        select(func.count()).select_from(SupplierCategory)
-        .where(SupplierCategory.supplier_id == supplier_id)
-    )).scalar_one()
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(SupplierCategory)
+            .where(SupplierCategory.supplier_id == supplier_id)
+        )
+    ).scalar_one()
+
 
 async def resolve_category_terms(db: AsyncSession, terms: list[str]) -> list[uuid.UUID]:
     """Category ids whose name_en/name_ru/synonyms match any of the terms
@@ -66,16 +73,35 @@ async def resolve_category_terms(db: AsyncSession, terms: list[str]) -> list[uui
             out.append(c.id)
     return out
 
+
 def _completeness(d: dict) -> float:
-    fields = ["description", "website", "region", "contacts", "categories",
-              "price_value", "moq_text", "delivery_terms"]
+    fields = [
+        "description",
+        "website",
+        "region",
+        "contacts",
+        "categories",
+        "price_value",
+        "moq_text",
+        "delivery_terms",
+    ]
     present = sum(1 for f in fields if d.get(f))
     return round(present / len(fields), 2)
 
+
 def supplier_field_count(data: dict) -> int:
     """How many meaningful supplier fields the extraction produced."""
-    fields = ["description", "website", "region", "city", "contacts",
-              "categories", "moq_text", "delivery_terms", "price_value"]
+    fields = [
+        "description",
+        "website",
+        "region",
+        "city",
+        "contacts",
+        "categories",
+        "moq_text",
+        "delivery_terms",
+        "price_value",
+    ]
     n = 0
     for f in fields:
         v = data.get(f)
@@ -85,21 +111,27 @@ def supplier_field_count(data: dict) -> int:
             n += 1
     return n
 
-async def upsert_supplier_from_extraction(db: AsyncSession, data: dict, source_url: str,
-                                          meta: dict | None = None) -> Supplier:
+
+async def upsert_supplier_from_extraction(
+    db: AsyncSession, data: dict, source_url: str, meta: dict | None = None
+) -> Supplier:
     name = (data.get("name") or "").strip()
     if not name:
         raise ValueError("empty supplier name")
     norm = _norm(name)
 
-    existing = (await db.execute(
-        select(Supplier).where(Supplier.normalized_name == norm)
-    )).scalars().first()
+    existing = (
+        (await db.execute(select(Supplier).where(Supplier.normalized_name == norm)))
+        .scalars()
+        .first()
+    )
 
     if existing is None and data.get("website"):
-        existing = (await db.execute(
-            select(Supplier).where(Supplier.website == data["website"])
-        )).scalars().first()
+        existing = (
+            (await db.execute(select(Supplier).where(Supplier.website == data["website"])))
+            .scalars()
+            .first()
+        )
 
     if existing is None:
         existing = Supplier(name=name, normalized_name=norm)
@@ -121,16 +153,20 @@ async def upsert_supplier_from_extraction(db: AsyncSession, data: dict, source_u
     existing.delivery_terms = data.get("delivery_terms") or existing.delivery_terms
     existing.data_completeness = _completeness(data)
     # enrichment bookkeeping: partial-card flag, second-hop url, source notes
-    existing.meta = {**(existing.meta or {}), **(meta or {}),
-                     "partial": bool(data.get("partial"))}
+    existing.meta = {**(existing.meta or {}), **(meta or {}), "partial": bool(data.get("partial"))}
     existing.last_seen_at = datetime.now(UTC)
     await db.flush()
 
     # contacts: dedupe on (type, value) — re-crawls must not pile up copies
-    seen_contacts = set((await db.execute(
-        select(SupplierContact.type, SupplierContact.value)
-        .where(SupplierContact.supplier_id == existing.id)
-    )).all())
+    seen_contacts = set(
+        (
+            await db.execute(
+                select(SupplierContact.type, SupplierContact.value).where(
+                    SupplierContact.supplier_id == existing.id
+                )
+            )
+        ).all()
+    )
     for c in data.get("contacts") or []:
         if not c.get("value"):
             continue
@@ -145,28 +181,43 @@ async def upsert_supplier_from_extraction(db: AsyncSession, data: dict, source_u
     # categories (R2). Unmapped strings are kept on meta.unmapped_categories,
     # never dropped and never silently turned into new taxonomy rows.
     matched, unmapped = await match_categories(db, data.get("categories") or [])
-    seen_cats = set((await db.execute(
-        select(SupplierCategory.category_id).where(SupplierCategory.supplier_id == existing.id)
-    )).scalars().all())
+    seen_cats = set(
+        (
+            await db.execute(
+                select(SupplierCategory.category_id).where(
+                    SupplierCategory.supplier_id == existing.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
     for cat in matched:
         if cat.id in seen_cats:
             continue
         seen_cats.add(cat.id)
         db.add(SupplierCategory(supplier_id=existing.id, category_id=cat.id))
     if unmapped:
-        existing.meta = {**(existing.meta or {}),
-                         "unmapped_categories": sorted(set(unmapped))}
+        existing.meta = {**(existing.meta or {}), "unmapped_categories": sorted(set(unmapped))}
 
     return existing
 
-async def register_discovered_source(db: AsyncSession, base_url: str, adapter_key: str | None = None,
-                                     discovered_from: str | None = None) -> Source | None:
+
+async def register_discovered_source(
+    db: AsyncSession,
+    base_url: str,
+    adapter_key: str | None = None,
+    discovered_from: str | None = None,
+) -> Source | None:
     exists = (await db.execute(select(Source).where(Source.base_url == base_url))).scalars().first()
     if exists:
         return None
     src = Source(
-        name=base_url, base_url=base_url, adapter_key=adapter_key,
-        kind="discovered", discovered_from_url=discovered_from,
+        name=base_url,
+        base_url=base_url,
+        adapter_key=adapter_key,
+        kind="discovered",
+        discovered_from_url=discovered_from,
         discovered_at=datetime.now(UTC),
     )
     db.add(src)
@@ -175,8 +226,12 @@ async def register_discovered_source(db: AsyncSession, base_url: str, adapter_ke
 
 
 ENRICH_STAT_KEYS = (
-    "suppliers_partial", "suppliers_full", "second_hop_triggered", "second_hop_success",
-    "suppliers_multi_category", "unmapped_categories",
+    "suppliers_partial",
+    "suppliers_full",
+    "second_hop_triggered",
+    "second_hop_success",
+    "suppliers_multi_category",
+    "unmapped_categories",
 )
 
 
@@ -193,8 +248,15 @@ async def record_enrich_stats(run_id: str | None, updates: dict) -> None:
         return
     from app.db.models import DiscoveryRun
     from app.db.session import SessionLocal
+
     async with SessionLocal() as db:
-        run = await db.get(DiscoveryRun, run_id)
+        # row lock: several enrich jobs run concurrently (arq max_jobs=4);
+        # without FOR UPDATE their read-modify-write races lose increments.
+        run = (
+            await db.execute(
+                select(DiscoveryRun).where(DiscoveryRun.id == run_id).with_for_update()
+            )
+        ).scalars().first()
         if run is None:
             return
         stats = dict(run.stats or {})

@@ -3,6 +3,7 @@
 LLMs wrap JSON in markdown fences, prefix it with prose, or emit trailing
 commentary. This module never raises: it returns the parsed object or None.
 """
+
 from __future__ import annotations
 
 import json

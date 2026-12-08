@@ -5,13 +5,15 @@ Usage: (docker compose up -d postgres redis) && \\
   uv run python scripts/repro_idor.py
 Exits 0 iff GET /discover/{run_id} as user B returns 404 for A's run.
 """
+
 from __future__ import annotations
+
 import asyncio
 
 from httpx import ASGITransport, AsyncClient
 
 from app.db.models import Base
-from app.db.session import SessionLocal, engine
+from app.db.session import engine
 from app.main import app
 
 BASE = "http://test"
@@ -44,7 +46,9 @@ async def main() -> None:
             f"/discover/{run_id}",
             headers={"Authorization": f"Bearer {user_b['access_token']}"},
         )
-        assert r.status_code == 404, f"expected 404 for other user's run, got {r.status_code}: {r.text}"
+        assert r.status_code == 404, (
+            f"expected 404 for other user's run, got {r.status_code}: {r.text}"
+        )
         print("OK: GET /discover/{run_id} as user B returns 404 for user A's run")
 
 

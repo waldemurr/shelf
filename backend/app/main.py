@@ -1,14 +1,12 @@
+import logging
 from contextlib import asynccontextmanager
 
-from app.api.routers import discover
-from app.api.routers import account, admin, agent, auth, feed
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from app.ai.client import LLMConfigError, llm, validate_llm_config
-from app.api.routers import suppliers
-from app.core.config import settings
 
-import logging
+from app.ai.client import llm, validate_llm_config
+from app.api.routers import account, admin, agent, auth, discover, feed, suppliers
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +37,7 @@ app.include_router(discover.router)
 app.include_router(agent.router)
 app.include_router(account.router)
 app.include_router(admin.router)
+
 
 @app.get("/healthz")
 async def healthz():

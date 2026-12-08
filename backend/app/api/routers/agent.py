@@ -28,14 +28,17 @@ async def ask(
     user: User = Depends(get_current_user),
 ) -> dict:
     try:
-        return await run_agent(db, body.query, confirm_discovery=body.confirm_discovery,
-                               user_id=str(user.id))
+        return await run_agent(
+            db, body.query, confirm_discovery=body.confirm_discovery, user_id=str(user.id)
+        )
     except DiscoveryRateLimited as e:
         raise HTTPException(
             status_code=429,
-            detail={"message": f"Один запуск поиска в {settings.AGENT_DISCOVER_COOLDOWN_SECONDS}с. "
-                               f"Повторите через {e.retry_after}с.",
-                    "retry_after_seconds": e.retry_after},
+            detail={
+                "message": f"Один запуск поиска в {settings.AGENT_DISCOVER_COOLDOWN_SECONDS}с. "
+                f"Повторите через {e.retry_after}с.",
+                "retry_after_seconds": e.retry_after,
+            },
         ) from e
     except LLMError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e

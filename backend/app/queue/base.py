@@ -1,5 +1,8 @@
 from __future__ import annotations
-from typing import Protocol, Callable, Awaitable, Any
+
+from collections.abc import Awaitable, Callable
+from typing import Any, Protocol
+
 
 class Queue(Protocol):
     async def enqueue(self, topic: str, payload: dict) -> str: ...

@@ -32,6 +32,7 @@ class CamoufoxFetcher:
             async with self._lock:
                 if self._browser is None:
                     from camoufox.async_api import AsyncCamoufox  # type: ignore
+
                     logger.info("camoufox: launching browser")
                     try:
                         self._browser = await AsyncCamoufox(
@@ -63,9 +64,13 @@ class CamoufoxFetcher:
         if not settings.ENABLE_CAMOUFOX:
             raise RuntimeError("Camoufox disabled by config")
         html = await self._render(url, wait_until="domcontentloaded")
-        return RawDoc(url=url, status=200, html=html,
-                      fetched_at=dt.datetime.now(dt.UTC).isoformat(),
-                      fetcher="camoufox")
+        return RawDoc(
+            url=url,
+            status=200,
+            html=html,
+            fetched_at=dt.datetime.now(dt.UTC).isoformat(),
+            fetcher="camoufox",
+        )
 
     async def close(self) -> None:
         if self._browser is not None:

@@ -4,6 +4,7 @@ DB-backed tests run against a scratch postgres database (shelfsense_test) on the
 compose stack's published port. When postgres is unreachable, those tests skip
 so the pure-unit suite still passes on any machine.
 """
+
 from __future__ import annotations
 
 import os
@@ -19,7 +20,8 @@ TEST_DB_URL = os.environ.get(
     "postgresql+asyncpg://shelfsense:change_me@localhost:8500/shelfsense_test",
 )
 ADMIN_DSN = os.environ.get(
-    "TEST_ADMIN_DSN", "postgresql://shelfsense:change_me@localhost:8500/shelfsense",
+    "TEST_ADMIN_DSN",
+    "postgresql://shelfsense:change_me@localhost:8500/shelfsense",
 )
 
 
