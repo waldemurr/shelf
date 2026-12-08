@@ -228,8 +228,26 @@ findings:
     (fails before the fix — the enqueue spy sees no committed source row).'
   status: fix-proposed
   fix_commit: d5b584a
-  test: 'backend/tests/test_discovery_stats.py::test_crawl_enqueue_after_source_commit'
+  test: backend/tests/test_discovery_stats.py::test_crawl_enqueue_after_source_commit
   found_by: r6a-live-verification
+  found_at: 2026-12-08
+
+- id: Q-012
+  module: backend/app/workers/tasks.py
+  severity: high
+  kind: bug
+  title: extraction output truncates on contact-directory pages (json_schema grammar pressures full 
+    transcription; any sane max_tokens is exceeded)
+  evidence: 'Live discovery run c885c373 («мука оптом»/BY, qwen4 thinking-off + real JSON schema): batch
+    extraction for uladar.by/kontakti returned valid-JSON-prefix output truncated mid-object -> "batch
+    extraction unusable mode=json_schema err=malformed" and "enrich: extraction unusable url=https://uladar.by/kontakti/".
+    stats.malformed_json=5 for the run. Direct repro (same page, grammar on): max_tokens=2500 -> finish=length,
+    parse FAIL; max_tokens=6000 -> finish=length, parse FAIL (the page has dozens of named contacts, ~55
+    tokens each). Regression test: backend/tests/test_llm_matrix.py::test_extraction_schemas_have_array_caps'
+  status: fix-proposed
+  fix_commit: 297cf04
+  test: 'backend/tests/test_llm_matrix.py::test_extraction_schemas_have_array_caps'
+  found_by: qwen4-matrix-20261208
   found_at: 2026-12-08
 
 hypotheses:
