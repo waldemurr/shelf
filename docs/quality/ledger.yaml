@@ -31,11 +31,11 @@ findings:
   kind: bug
   title: API cannot start — imports reference modules that do not exist (deps, db/session, 5 
     routers)
-  evidence: "main.py:1-6 imports routers account, admin, agent, feed, auth — none of these files exist
+  evidence: 'main.py:1-6 imports routers account, admin, agent, feed, auth — none of these files exist
     under backend/app/api/routers/ (only discover.py, suppliers.py, empty __init__.py). discover.py:6
     imports app.db.session (missing) and app.api.deps (missing); suppliers.py, workers/discovery.py etc.
-    import the same missing modules. Reproduced on main@3c36cc1: uv run python -c \"import backend.app.main\"\
-    \ -> ModuleNotFoundError: No module named 'app.db.session' (backend/app/db/session.py absent)"
+    import the same missing modules. Reproduced on main@3c36cc1: uv run python -c "import backend.app.main"
+    -> ModuleNotFoundError: No module named ''app.db.session'' (backend/app/db/session.py absent)'
   status: fix-proposed
   fix_commit: cbc4a1f
   test: PYTHONPATH=backend uv run python -c 'import app.main; import backend.app.main'
@@ -69,11 +69,11 @@ findings:
   kind: bug
   title: scheduler backpressure never triggers — queue.lag reads a per-job zcard key arq does not 
     use
-  evidence: "redis_arq.py:48 computes lag as zcard(\"arq:queue:\" + job_name), but arq enqueues all jobs
+  evidence: 'redis_arq.py:48 computes lag as zcard("arq:queue:" + job_name), but arq enqueues all jobs
     into one sorted set named by arq.constants.default_queue_name. Reproduced on main@3c36cc1: uv run
-    python -c \"from arq.constants import default_queue_name; print(default_queue_name)\" -> 'arq:queue'
-    So zcard(\"arq:queue:job_crawl\") is always 0, lag() always returns 0, and the QUEUE_LAG_PAUSE_THRESHOLD
-    check in workers/scheduler.py:22-24 can never fire."
+    python -c "from arq.constants import default_queue_name; print(default_queue_name)" -> ''arq:queue''
+    So zcard("arq:queue:job_crawl") is always 0, lag() always returns 0, and the QUEUE_LAG_PAUSE_THRESHOLD
+    check in workers/scheduler.py:22-24 can never fire.'
   status: fix-proposed
   fix_commit: 9b59089
   test: PYTHONPATH=backend uv run python -c 'from arq.constants import default_queue_name; import 
@@ -87,11 +87,11 @@ findings:
   severity: high
   kind: tooling
   title: compose stack cannot start — postgres service reads unset POSTGRES_* vars, no .env
-  evidence: "docker-compose.yml:6-8 uses ${POSTGRES_DB}/${POSTGRES_USER}/${POSTGRES_PASSWORD}; the postgres
+  evidence: 'docker-compose.yml:6-8 uses ${POSTGRES_DB}/${POSTGRES_USER}/${POSTGRES_PASSWORD}; the postgres
     service has no env_file, and repo contains only .env.example. With empty POSTGRES_PASSWORD the postgres
-    image refuses initdb, and healthcheck pg_isready -U \"\" -d \"\" fails. Reproduced on main@3c36cc1:
-    docker compose ps -> warnings: The \"POSTGRES_DB\"/\"POSTGRES_USER\"/\"POSTGRES_PASSWORD\" variable
-    is not set. Defaulting to a blank string."
+    image refuses initdb, and healthcheck pg_isready -U "" -d "" fails. Reproduced on main@3c36cc1: docker
+    compose ps -> warnings: The "POSTGRES_DB"/"POSTGRES_USER"/"POSTGRES_PASSWORD" variable is not set.
+    Defaulting to a blank string.'
   status: fix-proposed
   fix_commit: 09fd158
   test: docker compose config 2>&1 | grep -c 'variable is not set' -> 0; docker compose up -d 
@@ -172,20 +172,20 @@ findings:
   kind: bug
   title: api container crashloop — postgres publish port var leaks into app connection port and no 
     alembic migrations exist
-  evidence: "Reproduction on main@0182168 + uncommitted working tree: 1. docker ps -> shelf_sense-api-1
+  evidence: 'Reproduction on main@0182168 + uncommitted working tree: 1. docker ps -> shelf_sense-api-1
     Exited (1); worker/scheduler up but failing work. 2. docker logs shelf_sense-api-1 -> `alembic upgrade
-    head` fails: ConnectionRefusedError: [Errno 111] Connect call failed ('172.25.0.2', 8500) 3. docker
-    exec shelf_sense-postgres-1 psql -U shelfsense -d shelfsense -c '\\dt' -> only empty alembic_version
+    head` fails: ConnectionRefusedError: [Errno 111] Connect call failed (''172.25.0.2'', 8500) 3. docker
+    exec shelf_sense-postgres-1 psql -U shelfsense -d shelfsense -c ''\dt'' -> only empty alembic_version
     table; no users table. 4. backend/alembic/versions/ is empty — no migration files. 5. After port fix,
-    POST /auth/register would still fail: relation \"users\" does not exist. Root causes: a) docker-compose.yml
-    maps postgres as \"${POSTGRES_PORT:-8500}:${POSTGRES_PORT:-8500}\". POSTGRES_PORT in .env is the host
+    POST /auth/register would still fail: relation "users" does not exist. Root causes: a) docker-compose.yml
+    maps postgres as "${POSTGRES_PORT:-8500}:${POSTGRES_PORT:-8500}". POSTGRES_PORT in .env is the host
     publish port, but env_file injects it into the api/worker/scheduler containers where app/core/config.py
     uses it as the in-network connection port -> containers dial postgres:8500 instead of postgres:5432.
-    Committed version was \"${POSTGRES_PORT:-8500}:5432\"; even that leaks the publish var into the app
+    Committed version was "${POSTGRES_PORT:-8500}:5432"; even that leaks the publish var into the app
     via env_file, so the publish variable must be renamed. b) No Alembic migration exists for Base.metadata,
     so `alembic upgrade head` creates no schema and auth/register fails on missing tables. Verified by:
-    curl -s -X POST http://localhost:8502/auth/register -d '{\"email\":\"t@t.ru\",\"password\":\"secret123\"\
-    }' returns connection error / 500 while the api container is down."
+    curl -s -X POST http://localhost:8502/auth/register -d ''{"email":"t@t.ru","password":"secret123"}''
+    returns connection error / 500 while the api container is down.'
   status: fix-proposed
   fix_commit: 2f2b3a62
   test: 'docker compose up -d --build && docker logs shelf_sense-api-1 (clean uvicorn startup); curl -s
@@ -199,19 +199,38 @@ findings:
   severity: high
   kind: bug
   title: passlib 1.7.4 + bcrypt>=4.1 crash — POST /auth/register returns 500 on backend load
-  evidence: "Reproduction on working tree after api container was brought up (postgres port fix, initial
-    migration applied): curl -s -X POST http://localhost:8502/auth/register -H 'Content-Type: application/json'
-    \\ -d '{\"email\":\"t@t.ru\",\"password\":\"secret123\"}' -> 500 Internal Server Error docker logs
-    shelf_sense-api-1 shows passlib bcrypt backend load failing inside detect_wrap_bug with `ValueError:
-    password cannot be longer than 72 bytes, truncate manually if necessary`. Known incompatibility: passlib
-    1.7.4 expects bcrypt <4.1 (which still silently truncates); requirements.txt had `passlib[bcrypt]==1.7.*`
-    with no upper bound on bcrypt. Fix: pin bcrypt==4.0.1 next to passlib in backend/requirements.txt."
+  evidence: 'Reproduction on working tree after api container was brought up (postgres port fix, initial
+    migration applied): curl -s -X POST http://localhost:8502/auth/register -H ''Content-Type: application/json''
+    \ -d ''{"email":"t@t.ru","password":"secret123"}'' -> 500 Internal Server Error docker logs shelf_sense-api-1
+    shows passlib bcrypt backend load failing inside detect_wrap_bug with `ValueError: password cannot
+    be longer than 72 bytes, truncate manually if necessary`. Known incompatibility: passlib 1.7.4 expects
+    bcrypt <4.1 (which still silently truncates); requirements.txt had `passlib[bcrypt]==1.7.*` with no
+    upper bound on bcrypt. Fix: pin bcrypt==4.0.1 next to passlib in backend/requirements.txt.'
   status: fix-proposed
   fix_commit: 2f2b3a62
   test: 'curl -s -X POST http://localhost:8502/auth/register -H ''Content-Type: application/json'' -d
     ''{"email":"t@t.ru","password":"secret123"}'' -> 201; repeat -> 409'
   found_by: fixer-20261207
   found_at: 2026-12-07
+
+- id: Q-011
+  module: backend/app/workers/discovery.py
+  severity: high
+  kind: bug
+  title: crawl job enqueued before source row commit dies on FK violation and is never retried
+  evidence: 'Live run 6f1d4bb5-adc0-4364-90e5-e7b91e2b6ebf (2026-12-08): discovery registered source d9e7b69d
+    (uladar.by) at 12:33:05,323 and immediately enqueued job_crawl; arq picked it up at 12:33:05,332 (9
+    ms) and the CrawlJob INSERT failed at 12:33:05,499 with ForeignKeyViolationError crawl_jobs_source_id_fkey
+    — register_discovered_source only flushes (pipeline.py:431), the commit happened after the enqueue.
+    arq does not retry failed jobs, so uladar.by was never crawled by that run (its enrich seen in logs
+    came from the unrelated scheduled crawl without run_id, so the run also lost its enrichment stats
+    for that source). Reproduction: backend/tests/test_discovery_stats.py::test_crawl_enqueue_after_source_commit
+    (fails before the fix — the enqueue spy sees no committed source row).'
+  status: fix-proposed
+  fix_commit: d5b584a
+  test: 'backend/tests/test_discovery_stats.py::test_crawl_enqueue_after_source_commit'
+  found_by: r6a-live-verification
+  found_at: 2026-12-08
 
 hypotheses:
 - module: backend/app/workers/discovery.py
