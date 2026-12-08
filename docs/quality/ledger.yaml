@@ -261,7 +261,9 @@ findings:
     in enqueue) — 7 crawled sources produced no enrich chain; arq does not retry failed jobs, so the crawls
     were silently lost. Failing check: TOPIC_TO_JOB lacks the "crawl.subagent" entry added to topics.ALL_TOPICS.
     Regression test: backend/tests/test_subagent_crawl.py::test_every_topic_has_an_arq_job_mapping'
-  status: open
+  status: fix-proposed
+  fix_commit: da0a482
+  test: 'backend/tests/test_subagent_crawl.py::test_every_topic_has_an_arq_job_mapping'
   found_by: r6b-live-20261208
   found_at: 2026-12-08
 
