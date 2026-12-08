@@ -404,6 +404,12 @@ async def _process_candidates(
             continue
         src = await register_discovered_source(db, base_url=u, discovered_from=state["query"])
         if src:
+            # Commit before enqueue: the crawl job can be picked up within
+            # milliseconds (local Redis), and crawl_jobs.source_id has an FK to
+            # sources. If the row is still uncommitted, the job dies on
+            # ForeignKeyViolation — and arq does not retry failed jobs, so the
+            # source would silently never be crawled by this run.
+            await db.commit()
             state["sources_found"] += 1
             state["sources_new"] += 1
             hints = [

@@ -99,7 +99,7 @@ async def test_rerun_counts_existing_not_new(monkeypatch):
     monkeypatch.setattr(d, "register_discovered_source", fake_register)
     monkeypatch.setattr(d.queue, "enqueue", _noop_enqueue)
 
-    await d._process_candidates(None, "run-1", ["https://optfood.ru/"], set(), state)
+    await d._process_candidates(_Db(), "run-1", ["https://optfood.ru/"], set(), state)
     assert state["sources_found"] == 1
     assert state["sources_new"] == 0
     assert state["sources_existing"] == 1
@@ -134,10 +134,66 @@ async def test_first_run_counts_new_and_enqueues_crawl(monkeypatch):
 
     monkeypatch.setattr(d.queue, "enqueue", fake_enqueue)
 
-    await d._process_candidates(None, "run-2", ["https://newshop.ru/"], set(), state)
+    await d._process_candidates(_Db(), "run-2", ["https://newshop.ru/"], set(), state)
     assert state["sources_new"] == 1 and state["sources_existing"] == 0
     assert enqueued and enqueued[0][1]["run_id"] == "run-2"
 
 
 async def _noop_enqueue(topic, payload):
     pass
+
+
+class _Db:
+    """Commit-only db stub for tests that fake register_discovered_source."""
+
+    async def commit(self):
+        pass
+
+
+# ---- source commit before crawl enqueue (live-run regression) ------------------
+
+
+async def test_crawl_enqueue_after_source_commit(db_session, db_engine, monkeypatch):
+    """Regression (live run 6f1d4bb5): the crawl job can be picked up within
+    milliseconds of the enqueue, and crawl_jobs.source_id has an FK to sources.
+    If the enqueue fires while the source row is still uncommitted, the job dies
+    on ForeignKeyViolation and arq does not retry it — the source is silently
+    never crawled by the run. _process_candidates must commit before enqueueing."""
+    from types import SimpleNamespace
+
+    from sqlalchemy import select
+
+    from app.db import session as dbsession_mod
+    from app.db.models import Source
+
+    seen_by_worker: list[str | None] = []
+
+    async def spy_enqueue(topic, payload):
+        # a fresh session = what the crawl worker's own connection would see
+        maker = dbsession_mod.async_sessionmaker(db_engine, expire_on_commit=False)
+        async with maker() as fresh:
+            row = (
+                (await fresh.execute(select(Source).where(Source.base_url == payload["url"])))
+                .scalars()
+                .first()
+            )
+        seen_by_worker.append(payload["url"] if row else None)
+
+    async def fake_fetch(url, run_id, state=None):
+        return SimpleNamespace(html="<html>supplier page</html>" * 10, status=200)
+
+    async def fake_chat_json(task, system, user, schema=None, max_tokens=256):
+        return JSONResult(
+            ok=True,
+            data={"is_supplier_page": True, "confidence": 0.9, "reason": "supplier"},
+            mode="json_object",
+        )
+
+    monkeypatch.setattr(d, "_fetch_page", fake_fetch)
+    monkeypatch.setattr(d.llm, "chat_json", fake_chat_json)
+    monkeypatch.setattr(d.queue, "enqueue", spy_enqueue)
+
+    state = d.new_run_state("мука", "RU")
+    await d._process_candidates(db_session, "run-3", ["https://commit-check.by/"], set(), state)
+    assert state["sources_new"] == 1
+    assert seen_by_worker == ["https://commit-check.by/"]  # None -> source was uncommitted
