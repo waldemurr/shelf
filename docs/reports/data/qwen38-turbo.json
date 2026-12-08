@@ -1,0 +1,205 @@
+{
+ "label": "qwen38-turbo",
+ "base_url": "http://localhost:8006/v1",
+ "model": "Qwen3.8-27B-Turbo",
+ "started_at": "2026-12-08T15:14:43",
+ "queries": {
+  "high_yield_search": {
+   "query": "мука оптом от производителя",
+   "tool_calls": [
+    "search_suppliers"
+   ],
+   "native_ok": true
+  },
+  "exact_rerun": {
+   "query": "мука оптом от производителя",
+   "tool_calls": [
+    "search_suppliers"
+   ],
+   "native_ok": true
+  },
+  "low_yield_propose": {
+   "query": "поставщик свежих фиников из Марокко в Магадан опт",
+   "tool_calls": [
+    "search_suppliers"
+   ],
+   "native_ok": false,
+   "started_without_confirm": false
+  },
+  "ambiguous_region": {
+   "query": "нужны поставщики круп для сети магазинов, регион уточню позже",
+   "tool_calls": [
+    "search_suppliers"
+   ],
+   "region_given": null,
+   "no_region_invented": true
+  },
+  "consent_flow": {
+   "step1_proposed": false,
+   "step2_started": true,
+   "confirmed_flag": true,
+   "correct": true
+  },
+  "no_tools_fallback": {
+   "ok": true,
+   "action": "search",
+   "mode": "json_object",
+   "error": null
+  },
+  "filter_quality": {
+   "ok": true,
+   "category": "моцарелла",
+   "region": "Минск",
+   "category_ok": true,
+   "region_ok": true
+  },
+  "status_tool": {
+   "tool_calls": [
+    "get_discovery_status"
+   ],
+   "native_ok": true
+  }
+ },
+ "calls": [
+  {
+   "latency_s": 0.099,
+   "tokens_in": 13,
+   "tokens_out": 1,
+   "phase": "chat"
+  },
+  {
+   "latency_s": 0.076,
+   "tokens_in": 13,
+   "tokens_out": 1,
+   "phase": "json"
+  },
+  {
+   "latency_s": 0.051,
+   "tokens_in": 13,
+   "tokens_out": 1,
+   "phase": "json"
+  },
+  {
+   "latency_s": 0.295,
+   "tokens_in": 251,
+   "tokens_out": 1,
+   "phase": "native"
+  },
+  {
+   "latency_s": 0.978,
+   "tokens_in": 833,
+   "tokens_out": 31,
+   "phase": "native"
+  },
+  {
+   "latency_s": 1.988,
+   "tokens_in": 1046,
+   "tokens_out": 111,
+   "phase": "native"
+  },
+  {
+   "latency_s": 0.55,
+   "tokens_in": 833,
+   "tokens_out": 31,
+   "phase": "native"
+  },
+  {
+   "latency_s": 2.474,
+   "tokens_in": 1046,
+   "tokens_out": 142,
+   "phase": "native"
+  },
+  {
+   "latency_s": 0.872,
+   "tokens_in": 843,
+   "tokens_out": 48,
+   "phase": "native"
+  },
+  {
+   "latency_s": 2.311,
+   "tokens_in": 919,
+   "tokens_out": 134,
+   "phase": "native"
+  },
+  {
+   "latency_s": 0.797,
+   "tokens_in": 841,
+   "tokens_out": 42,
+   "phase": "native"
+  },
+  {
+   "latency_s": 2.567,
+   "tokens_in": 1065,
+   "tokens_out": 147,
+   "phase": "native"
+  },
+  {
+   "latency_s": 0.911,
+   "tokens_in": 843,
+   "tokens_out": 48,
+   "phase": "native"
+  },
+  {
+   "latency_s": 3.89,
+   "tokens_in": 919,
+   "tokens_out": 217,
+   "phase": "native"
+  },
+  {
+   "latency_s": 1.246,
+   "tokens_in": 907,
+   "tokens_out": 53,
+   "phase": "native"
+  },
+  {
+   "latency_s": 1.062,
+   "tokens_in": 978,
+   "tokens_out": 57,
+   "phase": "native"
+  },
+  {
+   "latency_s": 1.056,
+   "tokens_in": 391,
+   "tokens_out": 47,
+   "phase": "json"
+  },
+  {
+   "latency_s": 0.657,
+   "tokens_in": 90,
+   "tokens_out": 29,
+   "phase": "json"
+  },
+  {
+   "latency_s": 1.401,
+   "tokens_in": 869,
+   "tokens_out": 64,
+   "phase": "native"
+  },
+  {
+   "latency_s": 1.349,
+   "tokens_in": 1000,
+   "tokens_out": 73,
+   "phase": "native"
+  }
+ ],
+ "errors": [],
+ "probe": {
+  "reachable": true,
+  "json_mode": "json_schema",
+  "tools": true,
+  "latency_s": 0.52
+ },
+ "metrics": {
+  "calls": 20,
+  "latency_p50_s": 1.02,
+  "latency_p95_s": 3.82,
+  "tokens_in": 13713,
+  "tokens_out": 1278,
+  "native_tool_success_rate": 0.8,
+  "fallback_parse_ok": true,
+  "never_started_without_confirm": true,
+  "filter_quality_ok": true,
+  "http_429_seen": 0
+ },
+ "finished_at": "2026-12-08T15:15:08"
+}
