@@ -44,6 +44,11 @@ def new_run_state(query: str, region: str | None) -> dict:
         "seed_sites_verified": 0,
         "suppliers_partial": 0,
         "suppliers_full": 0,
+        # R6A crawl plan (merged in by record_enrich_stats from the crawl jobs)
+        "crawl_pages_fetched": 0,
+        "crawl_batches": 0,
+        "crawl_batch_fallbacks": 0,
+        "crawl_extractions": 0,
         "suppliers_multi_category": 0,  # R2: filled by enrich via record_enrich_stats
         "unmapped_categories": {},  # R2: string -> count, merged by enrich
         "contacts_with_role": 0,  # R7: filled by enrich via record_enrich_stats

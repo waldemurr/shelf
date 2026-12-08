@@ -441,6 +441,12 @@ ENRICH_STAT_KEYS = (
     "unmapped_categories",
     "contacts_with_role",
     "suppliers_with_multiple_locations",
+    "llm_enrich",
+    # R6A crawl plan (merged from the crawl jobs)
+    "crawl_pages_fetched",
+    "crawl_batches",
+    "crawl_batch_fallbacks",
+    "crawl_extractions",
 )
 
 

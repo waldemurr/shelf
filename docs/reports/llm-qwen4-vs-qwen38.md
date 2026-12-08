@@ -60,6 +60,12 @@ The 0.80 native-tool score is the same for both because both miss the same case:
 
 Switch the shelfsense default profile to **qwen4-35b** and keep the `qwen3-8` profile as the fallback (it is verified working on the new image). Do not attempt to run both LLMs simultaneously on this 32 GB card.
 
+**Decision (2026-12-08): applied.** The stack now runs qwen4-35b as the default
+LLM on `:8005` (`LLM_BASE_URL=http://host.docker.internal:8005/v1`,
+`LLM_MODEL=Qwen4-35B-A3B`); the earlier "restore qwen3-8 on :8006" end-state is
+superseded. An R6A crawl-plan live verification was additionally run against
+qwen4 as the serving model.
+
 ## Honest weaknesses
 
 1. **One run per query.** Latency percentiles come from ~20 calls each but each behavioral case executed once per model; Qwen3.8's consent step-1 demonstrably flips between runs (proposed in the first run, folded to a direct answer in the rerun). Rates like "native tool success 0.80" carry ±1-case noise.

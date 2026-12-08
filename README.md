@@ -17,8 +17,15 @@ Docker Compose.
   fetches pages, LLM-classifies candidate supplier pages, registers new sources and crawls them.
 - **Ranked feed** — e-comm style cards: name, region, category tags, price, MOQ,
   completeness badge, AI rationale snippet.
-- **Supplier card** — contacts, website/source, region, categories, price, MOQ,
-  certificates, delivery terms.
+- **Supplier card** — multi-category (category match never filters a supplier out, it only
+  ranks), contacts **with roles** (sales / purchasing / director…), **location tabs** (one
+  card, N offices/warehouses), website/source, region, price, MOQ, certificates, delivery terms.
+- **Manual offers** — users with the `manager` role add/edit price offers on supplier cards;
+  every change is append-only history with one-step revert; freshness badges (fresh / 30–90 d
+  warn / >90 d stale) on both manual and crawled prices.
+- **Bring your own LLM key** — a user can store their own OpenAI-compatible key (Fernet-encrypted
+  at rest); their discovery runs then use their key for the whole pipeline, with a monthly token
+  budget guard. See [BYO LLM key](#bring-your-own-llm-key).
 - **Personal account** — saved suppliers, notes, search history.
 - **Agent endpoint** — natural-language query → structured filters via read-only tools.
 
@@ -64,7 +71,7 @@ configuration**: if you can `curl` `<LLM_BASE_URL>/chat/completions` with
 Required env (see `.env.example` for more):
 
 ```
-LLM_BASE_URL=...    # https://openrouter.ai/api/v1 | https://api.openai.com/v1 | http://localhost:8006/v1 | http://ollama:11434/v1
+LLM_BASE_URL=...    # https://openrouter.ai/api/v1 | https://api.openai.com/v1 | http://localhost:8005/v1 | http://ollama:11434/v1
 LLM_API_KEY=...     # any non-empty string for local/no-auth servers
 LLM_MODEL=...       # default model for all tasks (per-task overrides: LLM_MODEL_EXTRACTION, _CLASSIFIER, _RATIONALE, _AGENT)
 ```
@@ -73,7 +80,7 @@ LLM_MODEL=...       # default model for all tasks (per-task overrides: LLM_MODEL
 - Provider in the compose network → use its service name: `LLM_BASE_URL=http://ollama:11434/v1`.
 - Provider on the host (e.g. llama.cpp) → compose already sets
   `extra_hosts: ["host.docker.internal:host-gateway"]` on `api`/`worker`/`scheduler`; use
-  `LLM_BASE_URL=http://host.docker.internal:8006/v1`.
+  `LLM_BASE_URL=http://host.docker.internal:8005/v1`.
 
 **Capability probing:** at startup (lazily, cached, non-fatal) the client probes the endpoint
 and logs one line: `LLM provider ready: base_url=… model=… json=json_schema tools=true`.
@@ -87,14 +94,20 @@ tool-calling when available, otherwise a JSON action fallback (the response flag
 
 ### Local model quick start (llama.cpp)
 
+The dev machine serves **Qwen4-35B-A3B** via the gpu-services compose (port 8005)
+— it won a head-to-head vs Qwen3.8-Turbo (see
+[docs/reports/llm-qwen4-vs-qwen38.md](docs/reports/llm-qwen4-vs-qwen38.md):
+p50 latency −57 %, p95 −66 %, better extraction yield at equal tool-call
+reliability). Any OpenAI-compatible server works the same way:
+
 ```bash
 # --jinja enables the model's chat template; tool-calling needs a tool-capable one
-llama-server -m <model.gguf> --port 8006 -c 8192 --jinja
+llama-server -m <model.gguf> --port 8005 -c 8192 --jinja
 
 # .env
-LLM_BASE_URL=http://host.docker.internal:8006/v1
+LLM_BASE_URL=http://host.docker.internal:8005/v1
 LLM_API_KEY=local
-LLM_MODEL=<model-name-served-on-8006>
+LLM_MODEL=<model-name-served-on-8005>
 
 docker compose up -d --build
 docker compose exec api python -m app.scripts.llm_check
@@ -197,6 +210,88 @@ re-extracts, and merges non-destructively (first hop wins; lists union;
 `meta.second_hop_url` records the hop). At most one second hop, per-domain rate
 limited by the shared fetcher.
 
+### Crawl plan: work the whole domain, politely (R6A)
+
+An entry page alone rarely carries the full supplier picture. After a successful
+crawl (`job_crawl`, HTTP 200, ≥1000 chars) the worker runs a bounded **crawl plan**
+for that domain (`backend/app/workers/crawl_plan.py`):
+
+1. **Sitemap discovery** — `robots.txt` → sitemap (indexes recursed, ≤5 child
+   sitemaps), URLs filtered to the same host, non-document (no PDF/ZIP), scored
+   by priority regexes (contacts/filial/catalog/price/about/delivery first).
+2. **Pagination** — `?page=N` / Bitrix `?PAGEN_N=M` links found on the entry page
+   are extended by a small lookahead and appended to the plan.
+3. **Polite fetch** — per-domain concurrency semaphore (`CRAWL_DOMAIN_CONCURRENCY=4`),
+   random jitter (`CRAWL_DOMAIN_JITTER_MS=200`), per-page timeout
+   (`CRAWL_PAGE_TIMEOUT_SECONDS=20`), hard budgets: `CRAWL_MAX_PAGES_PER_DOMAIN=10`
+   per plan and `CRAWL_PAGE_BUDGET=50` pages per discovery run (shared across
+   plans of the same run).
+4. **Batch extraction** — up to `EXTRACTION_BATCH_SIZE=5` pages per LLM call
+   (pages interleaved in one prompt, each record echoes its `url` so results are
+   matched back); a failed batch falls back to per-page extraction, and a failed
+   page is skipped, never fatal to the run.
+5. **Merge** — deep-page extractions upsert into the same supplier card the
+   enrich chain produces (same-domain dedup applies), and the plan's counters
+   (`crawl_pages_fetched`, `crawl_batches`, `crawl_batch_fallbacks`,
+   `crawl_extractions`) merge into the run's `stats` blob.
+
+A longer-term **subagent crawler** (iterative, LLM-planned, browser fallback) is
+recorded as a ticket in [docs/tickets/r6b-subagent-crawler.md](docs/tickets/r6b-subagent-crawler.md)
+— deliberately not implemented yet.
+
+### Data model (v2 additions)
+
+| Table / column | Purpose |
+|---|---|
+| `suppliers.locations` (JSONB) | list of offices/warehouses (`{kind, city, address, ...}`); the card renders one card with N location tabs |
+| `supplier_contacts.role` | free-text role per contact (продажи, снабжение, директор…); counted in `contacts_with_role` stats |
+| `supplier_offers` | manual price offers (manager-entered) on a supplier; append-only |
+| `supplier_offer_history` | every offer create/update/revert recorded as an immutable row; revert copies the prior state forward (never deletes) |
+| `users.role` | `user` \| `manager`; only managers may create/edit offers (`403` otherwise) |
+| `user_llm_configs` | per-user BYO LLM endpoint (`base_url`, `model`, `api_key_enc` Fernet ciphertext, `monthly_token_budget`, `key_last4`); the raw key is never returned by any API |
+| `discovery_runs.stats` | extended with `crawl_pages_fetched/crawl_batches/crawl_batch_fallbacks/crawl_extractions` and `contacts_with_role`, `suppliers_multi_category`, `suppliers_with_multiple_locations`, `unmapped_categories` |
+
+### Manual offers & freshness
+
+`POST /suppliers/{id}/offers` (manager only) adds a price offer; `PATCH` edits;
+`POST /suppliers/{id}/offers/{offer_id}/revert` restores the previous state as a
+**new** history entry. `GET /suppliers/{id}/offers` returns the offers plus their
+history. Freshness: an offer (or crawled price) newer than
+`OFFER_FRESHNESS_DAYS_WARN=30` days shows *fresh*; 30–90 days shows a *warn* badge;
+older than `OFFER_FRESHNESS_DAYS_STALE=90` shows *stale* — never hidden, just
+labelled.
+
+### Bring your own LLM key
+
+In the account page a user can store their own endpoint+key (`PUT /api/account/llm-config`,
+needs `BYO_LLM_ENABLED=true` and `USER_SECRETS_KEY` — a Fernet key; see
+`.env.example`). Rules:
+
+- The key is encrypted at rest (Fernet) and **never returned** by any API —
+  responses carry `key_last4` only.
+- **User-owned discovery runs** (started by that user) resolve the LLM client to
+  the user's config for the **whole pipeline**: classifier, extraction, crawl-plan
+  extraction, rationale and the agent. Scheduled crawls always use the system key.
+- **Monthly budget**: when the user's token spend this calendar month exceeds
+  `monthly_token_budget`, pipeline stages fail loudly (`byo_budget_exceeded`), the
+  agent falls back to the system key and surfaces a warning to the user.
+- Without `USER_SECRETS_KEY` the feature is disabled (403) and the stack runs
+  purely on the system key.
+
+The UI shows the warning: «Ваш ключ используется для всех стадий (discovery,
+enrichment, rationale, agent). Лимиты и стоимость — на вас.»
+
+### Model comparison (Qwen4-35B vs Qwen3.8-Turbo)
+
+Head-to-head on the dev machine — 8 fixed queries (incl. the agent consent flow
+with `LLM_SUPPORTS_TOOLS=false`), native tool success, propose correctness,
+latency percentiles, tokens, 429s, filter quality:
+[docs/reports/llm-qwen4-vs-qwen38.md](docs/reports/llm-qwen4-vs-qwen38.md),
+raw runs in `docs/reports/data/`, reproducible harness
+`scripts/llm_compare.py`. Result: qwen4 is ~2x faster (p50 0.44 s vs 1.02 s)
+with equal reliability and better extraction yield → it is the default local
+model (port 8005); qwen3.8-turbo stays as the known-good fallback profile.
+
 ### Agent consent flow
 
 1. The agent prefers `search_suppliers`. If results < `DISCOVER_MIN_RESULTS`, it
@@ -281,6 +376,8 @@ frontend/
   public/locales/   # ru, en
 docs/
   tech_spec.md
+  tickets/          # recorded future work (e.g. r6b-subagent-crawler)
+  reports/          # experiment reports + raw data (llm-qwen4-vs-qwen38)
 data/
   seed_suppliers.csv
   categories.csv

@@ -45,6 +45,44 @@ async def job_crawl(ctx, payload: dict):
             )
         )
         await db.commit()
+    # R6A: crawl plan — work the whole domain politely (sitemap discovery,
+    # pagination, per-domain concurrency/jitter/timeouts, page budgets,
+    # batch extraction with per-page fallback). Deep-page extractions are
+    # upserted by the plan itself and their stats merge into the run; the
+    # entry page keeps its normal enrich chain below (second-hop logic).
+    run_id = payload.get("run_id")
+    if run_id and doc.status == 200 and len(doc.html) >= 1000:
+        from app.workers.crawl_plan import run_crawl_plan
+        # R4: user-owned runs extract on the user's key here too; an exhausted
+        # budget skips the auxiliary plan (the enrich job below fails the run
+        # loudly, so the budget rule stays enforced).
+        plan_client = None
+        plan_allowed = True
+        try:
+            from app.ai.resolver import resolve_client
+            from app.db.models import DiscoveryRun
+
+            async with SessionLocal() as rdb:
+                run = await rdb.get(DiscoveryRun, run_id)
+                run_user = run.user_id if run else None
+            async with SessionLocal() as rdb:
+                plan_client, _cfg = await resolve_client(rdb, run_user, task="extraction")
+        except BYOBudgetExceeded:
+            logger.info("crawl: BYO budget exceeded; skipping plan url=%s", url)
+            plan_allowed = False
+        except Exception as e:
+            logger.warning("crawl: BYO client resolution failed (%s); plan on system key", e)
+            plan_client = None
+        if plan_allowed:
+            try:
+                plan_stats = await run_crawl_plan(
+                    url, doc.html, run_id=run_id,
+                    hints=payload.get("category_hints") or [], client=plan_client,
+                )
+                if plan_stats:
+                    await record_enrich_stats(run_id, plan_stats)
+            except Exception as e:
+                logger.warning("crawl: plan failed url=%s err=%s", url, e)
     # chain: hand off to extraction (run_id carried so enrich can update run stats;
     # category_hints from the classifier let a category-less homepage still map
     # onto the taxonomy)
