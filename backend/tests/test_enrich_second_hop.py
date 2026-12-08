@@ -118,7 +118,7 @@ def enrich_env(monkeypatch):
 
 
 def _stub_llm(monkeypatch, per_url: dict):
-    async def fake_extract(url, html):
+    async def fake_extract(url, html, client=None):
         return per_url.get(url)
 
     monkeypatch.setattr(tasks, "_extract", fake_extract)

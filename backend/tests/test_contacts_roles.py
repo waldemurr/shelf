@@ -134,7 +134,7 @@ async def test_contacts_with_role_stat_recorded(db_engine, db_session, monkeypat
     db_session.add(run)
     await db_session.commit()
 
-    async def fake_extract(url, html):
+    async def fake_extract(url, html, client=None):
         return _team_extraction()
 
     monkeypatch.setattr(tasks, "_extract", fake_extract)

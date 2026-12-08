@@ -67,6 +67,33 @@ export type Me = {
   role?: string; // buyer | manager
 };
 
+// R4: the user's own LLM credentials. The API never returns the key — last4 only.
+export type LlmConfig = {
+  id: string;
+  provider: string;
+  base_url: string;
+  model: string;
+  is_default?: boolean;
+  monthly_token_budget?: number | null;
+  key_last4?: string | null;
+  created_at?: string | null;
+  last_used_at?: string | null;
+};
+
+export type LlmConfigEnvelope = {
+  config: LlmConfig | null;
+  key_last4?: string | null;
+  month_tokens_used: number;
+};
+
+export type LlmConfigInput = {
+  provider?: string;
+  base_url?: string;
+  model?: string;
+  api_key?: string; // empty = keep the stored key
+  monthly_token_budget?: number | null;
+};
+
 export type PriceTier = {
   min?: number | null;
   max?: number | null;

@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 from app.ai.client import LLMError, llm, start_usage_tracking, stop_usage_tracking
 from app.ai.prompts import CLASSIFY_SYSTEM
+from app.ai.resolver import BYOBudgetExceeded, resolve_client
 from app.core.config import settings
 from app.db.models import DiscoveryRun
 from app.db.session import SessionLocal
@@ -302,7 +303,7 @@ async def _fetch_page(url: str, run_id: str, state: dict | None = None):
 
 
 async def generate_queries(
-    original: str, region: str | None, rejected_sample: list[str], count: int
+    original: str, region: str | None, rejected_sample: list[str], count: int, client=None
 ) -> list[str]:
     """LLM reformulations of the search query based on what was rejected."""
     prompt = (
@@ -312,7 +313,9 @@ async def generate_queries(
         + f"\n\nProduce {count} NEW, diverse search queries likely to hit actual "
         "food-supplier websites (avoid what was rejected)."
     )
-    result = await llm.chat_json("classifier", QUERY_REFORM_SYSTEM, prompt, max_tokens=400)
+    result = await (client or llm).chat_json(
+        "classifier", QUERY_REFORM_SYSTEM, prompt, max_tokens=400
+    )
     if not result.ok:
         logger.warning("discovery: query reformulation failed: %s", result.error)
         return []
@@ -327,7 +330,7 @@ async def generate_queries(
 
 
 async def _process_candidates(
-    db, run_id: str, urls: list[str], seen: set[str], state: dict
+    db, run_id: str, urls: list[str], seen: set[str], state: dict, client=None
 ) -> None:
     """Fetch + (prefilter) + classify each unseen URL; mutates state/seen."""
     for u in urls:
@@ -357,7 +360,7 @@ async def _process_candidates(
             state["rejection_reasons"]["fetch failed"] += 1
             continue
         try:
-            result = await llm.chat_json(
+            result = await (client or llm).chat_json(
                 "classifier",
                 CLASSIFY_SYSTEM,
                 f"URL: {u}\n\nPAGE:\n{page.html[:4000]}",
@@ -437,7 +440,7 @@ domains that actually exist. Do NOT invent plausible-sounding domains.
 Return STRICT JSON: {"domains": ["example.com", "..."]}."""
 
 
-async def generate_seed_sites(region: str | None, count: int) -> list[str]:
+async def generate_seed_sites(region: str | None, count: int, client=None) -> list[str]:
     """LLM-proposed supplier domains, used when search engines yield nothing.
 
     Invented/hallucinated domains are filtered naturally: they fail to fetch or
@@ -447,7 +450,9 @@ async def generate_seed_sites(region: str | None, count: int) -> list[str]:
         f"List {count} real wholesale food supplier / food producer corporate website "
         f"domains in region {region or 'RU/BY/KZ'}. Prefer companies with online B2B catalogs."
     )
-    result = await llm.chat_json("classifier", SEED_SITES_SYSTEM, prompt, max_tokens=300)
+    result = await (client or llm).chat_json(
+        "classifier", SEED_SITES_SYSTEM, prompt, max_tokens=300
+    )
     if not result.ok:
         logger.warning("discovery: seed-site generation failed: %s", result.error)
         return []
@@ -466,23 +471,24 @@ async def generate_seed_sites(region: str | None, count: int) -> list[str]:
     return domains
 
 
-async def try_seed_sites(db, run_id: str, state: dict, seen: set[str]) -> None:
+async def try_seed_sites(db, run_id: str, state: dict, seen: set[str], client=None) -> None:
     """Verify LLM-suggested supplier domains by fetching + classifying homepages."""
     domains = await generate_seed_sites(
         state["region"],
         settings.DISCOVER_QUERIES_PER_ROUND * 2,
+        client=client,
     )
     state["seed_sites_proposed"] += len(domains)
     urls = [f"https://{d}" for d in domains]
     verified_before = state["sources_found"]
     logger.info("discovery[%s]: stage=seed-sites verifying %d domains", run_id, len(urls))
-    await _process_candidates(db, run_id, urls, seen, state)
+    await _process_candidates(db, run_id, urls, seen, state, client=client)
     state["seed_sites_verified"] += state["sources_found"] - verified_before
 
 
 async def run_discovery(run_id: str):
     started_ms = time.monotonic()
-    usage = start_usage_tracking()
+    start_usage_tracking()
     async with SessionLocal() as db:
         run = await db.get(DiscoveryRun, run_id)
         if not run:
@@ -503,8 +509,30 @@ async def run_discovery(run_id: str):
         run.status = "running"
         await db.commit()
 
+        # R4: user-owned runs run on the user's LLM key; scheduled runs on the
+        # system key. Budget exhaustion fails the run loudly (no silent switch).
+        try:
+            client, config = await resolve_client(db, run.user_id, task="discovery")
+        except BYOBudgetExceeded as e:
+            run.status = "failed"
+            run.stats = {"error": str(e), "byo_budget_exceeded": True}
+            run.finished_at = datetime.now(UTC)
+            await db.commit()
+            stop_usage_tracking()
+            logger.error("discovery[%s]: BYO budget exceeded: %s", run_id, e)
+            return
+        if config is not None:
+            logger.info(
+                "discovery[%s]: using user-owned LLM config %s (%s)",
+                run_id,
+                config.id,
+                config.model,
+            )
+
         seen: set[str] = set()
         state = new_run_state(run.query, run.region)
+        if config is not None:
+            state["byo_key"] = True  # attribution: this run burned the user's tokens
         queries = [run.query]
         rounds_done = 0
         for round_no in range(1, settings.DISCOVER_MAX_ROUNDS + 1):
@@ -527,7 +555,7 @@ async def run_discovery(run_id: str):
                     q,
                     len(urls),
                 )
-                await _process_candidates(db, run_id, urls, seen, state)
+                await _process_candidates(db, run_id, urls, seen, state, client=client)
                 if state["sources_found"] >= settings.DISCOVER_TARGET_SOURCES:
                     break
             state["queries_tried"].extend(queries)
@@ -557,7 +585,7 @@ async def run_discovery(run_id: str):
         # Search engines exhausted and still nothing usable: ask the LLM for known
         # supplier domains directly and verify them (fetch + classify).
         if state["sources_found"] < settings.DISCOVER_TARGET_SOURCES:
-            await try_seed_sites(db, run_id, state, seen)
+            await try_seed_sites(db, run_id, state, seen, client=client)
 
         if state["sources_found"] == 0:
             logger.warning(

@@ -15,7 +15,7 @@ from sqlalchemy import (
     Text,
     func,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, BYTEA, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -228,6 +228,25 @@ class SearchEvent(Base):
     filters: Mapped[dict | None] = mapped_column(JSONB)
     result_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class UserLLMConfig(Base):
+    """R4: bring-your-own LLM key. The key is Fernet-encrypted at rest with
+    USER_SECRETS_KEY and is never returned by the API (last4 only)."""
+
+    __tablename__ = "user_llm_configs"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), unique=True, index=True
+    )
+    provider: Mapped[str] = mapped_column(String(64))  # openai-compatible | openrouter | ...
+    base_url: Mapped[str] = mapped_column(String(512))
+    model: Mapped[str] = mapped_column(String(128))
+    api_key_enc: Mapped[bytes] = mapped_column(BYTEA())
+    is_default: Mapped[bool] = mapped_column(Boolean, default=True)
+    monthly_token_budget: Mapped[int | None] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SupplierOffer(Base):

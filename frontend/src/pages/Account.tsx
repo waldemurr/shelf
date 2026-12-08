@@ -1,6 +1,158 @@
+import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { apiErrorText, deleteLlmConfig, fetchLlmConfig, saveLlmConfig } from "../api";
 import { useAuth } from "../auth";
+
+/** R4: profile + bring-your-own LLM key. The backend never returns the key —
+ *  only its last 4 characters; an empty api_key field keeps the stored one. */
+function LlmKeySection() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [baseUrl, setBaseUrl] = useState("");
+  const [model, setModel] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [budget, setBudget] = useState("");
+  const [error, setError] = useState("");
+
+  const q = useQuery({ queryKey: ["llm-config"], queryFn: fetchLlmConfig });
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: ["llm-config"] });
+
+  const save = useMutation({
+    mutationFn: async () => {
+      setError("");
+      return saveLlmConfig({
+        base_url: baseUrl || undefined,
+        model: model || undefined,
+        api_key: apiKey,
+        monthly_token_budget: budget ? Number(budget) : null,
+      });
+    },
+    onSuccess: () => {
+      setApiKey("");
+      void invalidate();
+    },
+    onError: (e) => setError(apiErrorText(e, t("account.byo.saveFailed"))),
+  });
+
+  const remove = useMutation({
+    mutationFn: deleteLlmConfig,
+    onSuccess: () => {
+      setBaseUrl("");
+      setModel("");
+      setBudget("");
+      void invalidate();
+    },
+    onError: (e) => setError(apiErrorText(e, t("account.byo.saveFailed"))),
+  });
+
+  if (q.isPending) return null;
+  if (q.isError) {
+    // 403/409: the feature is disabled server-side — say so, no form.
+    return (
+      <div className="card space-y-2 p-5">
+        <h2 className="font-semibold">{t("account.byo.title")}</h2>
+        <p className="text-sm text-slate-500">{apiErrorText(q.error, t("account.byo.disabled"))}</p>
+      </div>
+    );
+  }
+
+  const cfg = q.data.config;
+  const used = q.data.month_tokens_used;
+  const budgetVal = cfg?.monthly_token_budget ?? null;
+
+  // prefill once the config arrives (controlled inputs stay user-editable)
+  if (cfg && !baseUrl && !model) {
+    setBaseUrl(cfg.base_url);
+    setModel(cfg.model);
+    if (cfg.monthly_token_budget != null) setBudget(String(cfg.monthly_token_budget));
+  }
+
+  const input = "border rounded px-2 py-1 text-sm bg-white";
+  return (
+    <div className="card space-y-3 p-5">
+      <h2 className="font-semibold">{t("account.byo.title")}</h2>
+      {/* Scope warning: the user's key covers every pipeline stage. */}
+      <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        ⚠ {t("account.byo.warning")}
+      </p>
+      {cfg && (
+        <div className="text-sm text-slate-600">
+          <span className="text-slate-400">{t("account.byo.current")}: </span>
+          {cfg.model} @ {cfg.base_url}
+          {cfg.key_last4 && <> · {t("account.byo.keyLast4")} ••••{cfg.key_last4}</>}
+          {" · "}
+          {t("account.byo.monthUsed", { used })}
+          {budgetVal != null && <> / {budgetVal}</>}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2 text-sm">
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-slate-500">Base URL</span>
+          <input
+            className={`${input} w-72`}
+            placeholder="https://openrouter.ai/api/v1"
+            value={baseUrl}
+            onChange={(e) => setBaseUrl(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-slate-500">Model</span>
+          <input
+            className={`${input} w-48`}
+            placeholder="meta-llama/llama-3.1-70b-instruct"
+            value={model}
+            onChange={(e) => setModel(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-slate-500">{t("account.byo.apiKey")}</span>
+          <input
+            className={`${input} w-56`}
+            type="password"
+            placeholder={cfg?.key_last4 ? `••••${cfg.key_last4}` : "sk-…"}
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+          />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-xs text-slate-500">{t("account.byo.budget")}</span>
+          <input
+            className={`${input} w-28`}
+            inputMode="numeric"
+            placeholder="—"
+            value={budget}
+            onChange={(e) => setBudget(e.target.value.replace(/[^\d]/g, ""))}
+          />
+        </label>
+      </div>
+      {error && <p className="text-sm text-rose-600">{error}</p>}
+      <div className="flex items-center gap-3">
+        <button
+          onClick={() => save.mutate()}
+          disabled={save.isPending}
+          className="rounded bg-sky-600 px-3 py-1 text-sm text-white hover:bg-sky-700 disabled:opacity-50"
+        >
+          {t("account.byo.save")}
+        </button>
+        {cfg && (
+          <button
+            onClick={() => remove.mutate()}
+            disabled={remove.isPending}
+            className="text-sm text-slate-500 hover:underline"
+          >
+            {t("account.byo.delete")}
+          </button>
+        )}
+        {save.isSuccess && !error && (
+          <span className="text-sm text-emerald-600">{t("account.byo.saved")}</span>
+        )}
+      </div>
+    </div>
+  );
+}
 
 /** Manager task #5: own profile. Saved/notes/history land here once the
  *  backend exposes those endpoints. */
@@ -42,6 +194,7 @@ export default function Account() {
           </button>
         </div>
       </div>
+      <LlmKeySection />
       <p className="text-xs text-slate-400">{t("account.comingSoon")}</p>
     </div>
   );

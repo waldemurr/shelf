@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.agent import DiscoveryRateLimited, run_agent
 from app.ai.client import LLMError
+from app.ai.resolver import BYOBudgetExceeded, month_tokens_used, resolve_client, touch_last_used
 from app.api.deps import get_current_user
 from app.core.config import settings
 from app.db.models import User
@@ -27,9 +28,24 @@ async def ask(
     db: AsyncSession = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
+    # R4: a user with a stored LLM config runs the agent on their own key;
+    # a config whose budget is exhausted falls back to the system key and the
+    # response carries a warning so the UI can show it.
+    byo_warning: str | None = None
+    client, config = await resolve_client(db, user.id, task="agent")
+    if config is not None:
+        await touch_last_used(db, config)
+        if config.monthly_token_budget:
+            used = await month_tokens_used(db, user.id)
+            if used >= config.monthly_token_budget:
+                byo_warning = (
+                    f"Месячный лимит токенов исчерпан ({used}/{config.monthly_token_budget}). "
+                    "Агент работает на системном ключе."
+                )
     try:
-        return await run_agent(
-            db, body.query, confirm_discovery=body.confirm_discovery, user_id=str(user.id)
+        result = await run_agent(
+            db, body.query, confirm_discovery=body.confirm_discovery, user_id=str(user.id),
+            client=client,
         )
     except DiscoveryRateLimited as e:
         raise HTTPException(
@@ -42,3 +58,8 @@ async def ask(
         ) from e
     except LLMError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
+    except BYOBudgetExceeded as e:  # defensive: resolve_client pre-checks
+        raise HTTPException(status_code=402, detail=str(e)) from e
+    if byo_warning:
+        result["byo_warning"] = byo_warning
+    return result

@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     LLM_SUPPORTS_TOOLS: str = "auto"
     LLM_SUPPORTS_JSON_SCHEMA: str = "auto"
 
+    # ---- BYO LLM key (R4) ----
+    # Fernet key for encrypting user-supplied LLM credentials at rest.
+    # Empty/unset = the whole BYO feature is disabled.
+    USER_SECRETS_KEY: str = ""
+    BYO_LLM_ENABLED: bool = True
+
     FETCHER_DEFAULT: str = "http"
     ENABLE_CAMOUFOX: bool = False
     # Where the Camoufox browser build is expected (mounted volume in compose).

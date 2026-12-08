@@ -5,7 +5,7 @@ Revision ID: d4e8f2a1c7b9
 Revises: c3d7a91f2b84
 Create Date: 2026-12-08 09:00:00.000000
 """
-from typing import Sequence, Union
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import UUID
@@ -14,9 +14,9 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = 'd4e8f2a1c7b9'
-down_revision: Union[str, Sequence[str], None] = 'c3d7a91f2b84'
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | Sequence[str] | None = 'c3d7a91f2b84'
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:

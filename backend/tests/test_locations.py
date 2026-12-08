@@ -156,7 +156,7 @@ async def test_suppliers_with_multiple_locations_stat(db_engine, db_session, mon
     db_session.add(run)
     await db_session.commit()
 
-    async def fake_extract(url, html):
+    async def fake_extract(url, html, client=None):
         return _two_city_extraction("Липецк", "ул. Ленина, 10")
 
     monkeypatch.setattr(tasks, "_extract", fake_extract)

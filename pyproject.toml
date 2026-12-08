@@ -78,7 +78,10 @@ src = ["backend", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "RUF"]
-ignore = ["S101"]  # asserts are fine in tests
+ignore = [
+  "S101",   # asserts are fine in tests
+  "RUF001", # RU/BY/KZ product: Cyrillic О/А/Е in Russian strings is required text
+]
 
 [tool.ruff.lint.per-file-ignores]
 "backend/tests/**" = ["S", "ASYNC"]

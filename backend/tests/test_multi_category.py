@@ -244,7 +244,7 @@ async def test_enrich_unions_hints_and_counts_multi_category(db_engine, db_sessi
     db_session.add(run)
     await db_session.commit()
 
-    async def fake_extract(url, html):
+    async def fake_extract(url, html, client=None):
         data = _flour_pasta_extraction()
         data["categories"] = []  # homepage extraction found no product lines
         return data

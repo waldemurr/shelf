@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import logging
 
-from app.ai.client import llm
+from app.ai.client import llm, start_usage_tracking, stop_usage_tracking
 from app.ai.prompts import EXTRACT_SCHEMA, EXTRACT_SYSTEM
+from app.ai.resolver import BYOBudgetExceeded, resolve_client
 from app.core.config import settings
 from app.db.models import CrawlJob
 from app.db.session import SessionLocal
@@ -147,12 +148,12 @@ def page_text(html: str, limit: int = EXTRACT_TEXT_LIMIT) -> str:
     return html[:limit]
 
 
-async def _extract(url: str, text: str) -> dict | None:
+async def _extract(url: str, text: str, client=None) -> dict | None:
     """One LLM extraction call; None when the output is unusable."""
     user_prompt = f"URL: {url}\n\nExtract per schema:\n{EXTRACT_SCHEMA}\n\nPAGE TEXT:\n{text}"
     # R1/R7 grew the schema (locations[], contact roles) — 1024 default truncates
     # mid-JSON on pages with many branches/contacts.
-    result = await llm.chat_json(
+    result = await (client or llm).chat_json(
         "extraction", EXTRACT_SYSTEM, user_prompt, schema=EXTRACT_SCHEMA, max_tokens=2500
     )
     if not result.ok:
@@ -177,11 +178,35 @@ async def job_enrich(ctx, payload: dict):
         len(html),
     )
 
-    data = await _extract(url, page_text(html))
+    start_usage_tracking()
+    # R4: user-owned runs extract on the user's key; scheduled crawls use the
+    # system key. Budget exhaustion skips enrichment loudly; resolution
+    # infrastructure failures fall back to the system key (enrichment must not
+    # break because the resolver is unreachable).
+    client = llm
+    if run_id:
+        try:
+            from app.db.models import DiscoveryRun
+
+            async with SessionLocal() as rdb:
+                run = await rdb.get(DiscoveryRun, run_id)
+                run_user = run.user_id if run else None
+            async with SessionLocal() as rdb:
+                client, _cfg = await resolve_client(rdb, run_user, task="extraction")
+        except BYOBudgetExceeded as e:
+            stop_usage_tracking()
+            logger.error("enrich: BYO budget exceeded url=%s err=%s", url, e)
+            return {"ok": False, "error": "byo_budget_exceeded"}
+        except Exception as e:
+            logger.warning("enrich: BYO client resolution failed (%s); using system key", e)
+            client = llm
+    data = await _extract(url, page_text(html), client=client)
     if data is None:
+        stop_usage_tracking()
         return {"ok": False}
     if not data.get("is_supplier_page", True):
         logger.info("enrich: not a supplier page url=%s confidence=%s", url, data.get("confidence"))
+        stop_usage_tracking()
         return {"ok": False}
 
     # Homepage-only pages usually lack contacts/region: crawl one standard
@@ -199,7 +224,7 @@ async def job_enrich(ctx, payload: dict):
             try:
                 doc = await _http.fetch(second_hop)
                 if doc.status == 200:
-                    more = await _extract(second_hop, page_text(doc.html))
+                    more = await _extract(second_hop, page_text(doc.html), client=client)
                     if more and more.get("is_supplier_page", True):
                         data = _merge_extraction(data, more)
                         stats_delta["second_hop_success"] = 1
@@ -258,6 +283,18 @@ async def job_enrich(ctx, payload: dict):
         await record_enrich_stats(run_id, stats_delta)
     except Exception as e:
         logger.warning("enrich: stats update failed run_id=%s err=%s", run_id, e)
+    # R4: attribute this job's LLM spend to the run's stats (merged additively)
+    enrich_usage = stop_usage_tracking()
+    if run_id and enrich_usage and enrich_usage.get("calls"):
+        try:
+            await record_enrich_stats(run_id, {"llm_enrich": {
+                "calls": enrich_usage["calls"],
+                "tokens_in": enrich_usage["tokens_in"],
+                "tokens_out": enrich_usage["tokens_out"],
+                "errors": enrich_usage["errors"],
+            }})
+        except Exception as e:
+            logger.warning("enrich: usage merge failed run_id=%s err=%s", run_id, e)
     return {"ok": True}
 
 

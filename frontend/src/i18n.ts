@@ -139,6 +139,21 @@ const ru = {
     logout: "Выйти",
     comingSoon:
       "Сохранённые поставщики, заметки и история поисков появятся здесь, когда бэкенд отдаст эндпоинты /account/saved и /account/notes.",
+    byo: {
+      title: "Свой LLM-ключ",
+      warning:
+        "Ваш ключ используется для всех стадий (discovery, enrichment, rationale, agent). Лимиты и стоимость — на вас.",
+      current: "Текущий",
+      keyLast4: "ключ",
+      monthUsed: "токенов за месяц: {{used}}",
+      apiKey: "API-ключ",
+      budget: "Лимит токенов/мес",
+      save: "Сохранить",
+      saved: "Сохранено",
+      delete: "Удалить ключ",
+      saveFailed: "Не удалось сохранить",
+      disabled: "Функция своего LLM-ключа на этом сервере отключена.",
+    },
   },
 };
 
@@ -279,6 +294,21 @@ const en = {
     logout: "Sign out",
     comingSoon:
       "Saved suppliers, notes and search history will appear here once the backend exposes the /account/saved and /account/notes endpoints.",
+    byo: {
+      title: "Your own LLM key",
+      warning:
+        "Your key is used for every stage (discovery, enrichment, rationale, agent). Limits and cost are on you.",
+      current: "Current",
+      keyLast4: "key",
+      monthUsed: "tokens this month: {{used}}",
+      apiKey: "API key",
+      budget: "Monthly token budget",
+      save: "Save",
+      saved: "Saved",
+      delete: "Delete key",
+      saveFailed: "Failed to save",
+      disabled: "BYO LLM keys are disabled on this server.",
+    },
   },
 };
 

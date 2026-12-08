@@ -1,6 +1,8 @@
 import axios from "axios";
 import type {
   DiscoverRun,
+  LlmConfigEnvelope,
+  LlmConfigInput,
   Me,
   Offer,
   OfferHistoryEntry,
@@ -75,6 +77,23 @@ export async function registerRequest(email: string, password: string, locale: s
 
 export async function fetchMe(): Promise<Me> {
   const { data } = await api.get<Me>("/account/me");
+  return data;
+}
+
+// --- account: BYO LLM key (R4) ---
+
+export async function fetchLlmConfig(): Promise<LlmConfigEnvelope> {
+  const { data } = await api.get<LlmConfigEnvelope>("/account/llm-config");
+  return data;
+}
+
+export async function saveLlmConfig(input: LlmConfigInput): Promise<LlmConfigEnvelope> {
+  const { data } = await api.put<LlmConfigEnvelope>("/account/llm-config", input);
+  return data;
+}
+
+export async function deleteLlmConfig(): Promise<{ ok: boolean }> {
+  const { data } = await api.delete<{ ok: boolean }>("/account/llm-config");
   return data;
 }
 

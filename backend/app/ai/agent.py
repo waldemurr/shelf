@@ -155,7 +155,7 @@ class DiscoveryRateLimited(Exception):
         super().__init__(f"discovery cooldown: retry in {retry_after}s")
 
 
-async def _extract_filters(db_query: str, region: str | None) -> dict[str, Any]:
+async def _extract_filters(db_query: str, region: str | None, *, client=None) -> dict[str, Any]:
     """LLM-extracted structured filters for the user's ask, cached in Redis for
     AGENT_FILTERS_CACHE_TTL_SECONDS (a cache hit skips the LLM call entirely)."""
     normalized = " ".join(db_query.lower().split())
@@ -176,7 +176,7 @@ async def _extract_filters(db_query: str, region: str | None) -> dict[str, Any]:
 
     filters: dict[str, Any] = {"q": db_query, "category": None, "region": region}
     try:
-        result = await llm.chat_json(
+        result = await (client or llm).chat_json(
             "agent",
             "Extract structured search filters from a purchasing manager's question about "
             "food suppliers. Return STRICT JSON: "
@@ -386,12 +386,20 @@ def _normalize_fallback_action(action: str) -> str:
 
 
 async def run_agent(
-    db: AsyncSession, query: str, confirm_discovery: bool = False, user_id: str | None = None
+    db: AsyncSession,
+    query: str,
+    confirm_discovery: bool = False,
+    user_id: str | None = None,
+    client=None,
 ) -> dict[str, Any]:
-    """Answer a user query; always returns the unified output contract."""
-    filters = await _extract_filters(query, None)
+    """Answer a user query; always returns the unified output contract.
+
+    `client` (R4) lets a user-owned request run on their own LLM config;
+    defaults to the system singleton."""
+    client = client or llm
+    filters = await _extract_filters(query, None, client=client)
     try:
-        caps = await llm.probe_capabilities()
+        caps = await client.probe_capabilities()
     except LLMError as e:
         logger.error("agent: capability probe failed: %s", e)
         caps = None
@@ -400,13 +408,20 @@ async def run_agent(
         raise LLMError("LLM provider unreachable; agent unavailable")
 
     if caps.tools:
-        return await _run_native(db, query, filters, confirm_discovery, user_id)
+        return await _run_native(db, query, filters, confirm_discovery, user_id, client=client)
     reason = "provider does not support function calling"
-    return await _run_fallback(db, query, filters, confirm_discovery, user_id, reason)
+    return await _run_fallback(
+        db, query, filters, confirm_discovery, user_id, reason, client=client
+    )
 
 
 async def _run_native(
-    db: AsyncSession, query: str, filters: dict, confirm_discovery: bool, user_id: str | None
+    db: AsyncSession,
+    query: str,
+    filters: dict,
+    confirm_discovery: bool,
+    user_id: str | None,
+    client=None,
 ) -> dict[str, Any]:
     mode = "native"
     system = SYSTEM
@@ -431,7 +446,9 @@ async def _run_native(
     proposal: dict | None = None
 
     for _ in range(4):  # bounded tool loop
-        msg = await llm.chat(messages, model, temperature=0.2, tools=TOOLS, tool_choice="auto")
+        msg = await (client or llm).chat(
+            messages, model, temperature=0.2, tools=TOOLS, tool_choice="auto"
+        )
         calls = msg.get("tool_calls") or []
         messages.append(msg)
         if not calls:
@@ -490,16 +507,16 @@ async def _run_fallback(
     confirm_discovery: bool,
     user_id: str | None,
     tools_unavailable_reason: str,
+    client=None,
 ) -> dict[str, Any]:
     mode = "json_fallback"
-    model = settings.LLM_MODEL_AGENT or settings.LLM_MODEL
     fallback_system = FALLBACK_SYSTEM
     if confirm_discovery:
         fallback_system += (
             "\n\nThe user has APPROVED the discovery run you proposed "
             "earlier: emit action=start_discovery with the same params now."
         )
-    result = await llm.chat_json("agent", fallback_system, query, max_tokens=512)
+    result = await (client or llm).chat_json("agent", fallback_system, query, max_tokens=512)
     if not result.ok:
         raise LLMError(f"agent fallback produced no usable JSON: {result.error}")
     decision = result.data
@@ -551,7 +568,7 @@ async def _run_fallback(
         return _unified(action, filters, tool_result, rationale, mode, tools_unavailable_reason)
 
     try:
-        summary = await llm.chat_text(
+        summary = await (client or llm).chat_text(
             "agent",
             SYSTEM,
             f"User question: {query}\nTool {action} returned:\n{tool_result}\n"
