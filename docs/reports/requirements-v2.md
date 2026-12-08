@@ -140,6 +140,21 @@ crawl-plan[6f1d4bb5]: stage=done domain=bkstrim.by fetched=10 batches=2
                       fallbacks=10 extractions=9
 ```
 
+Confirmed on a second live run after the Q-011 fix (run e7e774a3,
+«сахар оптом»/Гомель): **three domains planned in parallel** (sahartorg.by
+even found 38 sitemap URLs), all three finished and merged:
+
+```
+stage=done domain=sahartorg.by fetched=10 batches=2 fallbacks=8  extractions=9
+stage=done domain=sahar.by     fetched=10 batches=2 fallbacks=10 extractions=8
+stage=done domain=bkstrim.by   fetched=10 batches=2 fallbacks=10 extractions=8
+-- run stats: crawl_pages_fetched=30 crawl_batches=6
+--            crawl_batch_fallbacks=28 crawl_extractions=25
+--            suppliers_full=1 suppliers_partial=2
+-- suppliers with meta.crawl_plan=true: ООО «БК СТРИМ» (0.75),
+--   ОАО «Жабинковский сахарный завод» (0.62), ОАО «Сахарторг» (0.88)
+```
+
 ```sql
 SELECT stats->>'crawl_pages_fetched', stats->>'crawl_batches',
        stats->>'crawl_batch_fallbacks', stats->>'crawl_extractions'
@@ -160,7 +175,10 @@ commit landed after the enqueue; arq does not retry failed jobs, so the source
 was silently never crawled by that run. Fixed in `d5b584a` (commit before
 enqueue), regression test
 `test_discovery_stats.py::test_crawl_enqueue_after_source_commit`
-(fresh-session visibility at enqueue time). Ledger: `open → fix-proposed`.
+(fresh-session visibility at enqueue time). Ledger: `open → fix-proposed`. Re-verified live: run e7e774a3 accepted three
+sources with zero FK violations (previously the first source died ~100 % of
+the time when arq picked the job up within ~10 ms); its discovery-chain enrich
+stats (`suppliers_full/partial`) merged for the first time.
 
 ## R6B — subagent crawler (recorded, NOT implemented)
 
