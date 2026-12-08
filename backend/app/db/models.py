@@ -78,8 +78,15 @@ class SupplierContact(Base):
     __tablename__ = "supplier_contacts"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     supplier_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("suppliers.id"))
+    # NULL = supplier-level (shared/HQ); set = attached to a supplier_locations row (R1)
+    location_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     type: Mapped[str] = mapped_column(String(32))  # phone | email | telegram | whatsapp
     value: Mapped[str] = mapped_column(String(255))
+    person_name: Mapped[str | None] = mapped_column(Text)
+    role: Mapped[str | None] = mapped_column(Text)  # продажи | логистика | бухгалтерия | ...
+    department: Mapped[str | None] = mapped_column(Text)
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    source_url: Mapped[str | None] = mapped_column(Text)
     is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
     supplier = relationship("Supplier", back_populates="contacts")
 

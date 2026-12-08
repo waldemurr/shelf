@@ -20,6 +20,31 @@ def _norm_term(name: str) -> str:
     s = re.sub(r"[^\w\s]", " ", s)
     return re.sub(r"\s+", " ", s).strip()
 
+_PRIMARY_ROLE_TOKENS = ("продаж", "менеджер", "sales", "снабжен", "закуп")
+
+def _mark_primary_contact(contacts: list[SupplierContact]) -> None:
+    """Flag one primary contact per supplier: prefer a sales/manager line;
+    keep any explicitly primary row; fall back to the first contact."""
+    primary = next(
+        (c for c in contacts if c.role
+         and any(t in c.role.lower() for t in _PRIMARY_ROLE_TOKENS)),
+        None,
+    )
+    if primary is None:
+        primary = next((c for c in contacts if c.is_primary), None)
+    if primary is None and contacts:
+        primary = sorted(contacts, key=lambda c: c.id)[0]
+    for c in contacts:
+        c.is_primary = c is primary
+
+async def count_role_contacts(db: AsyncSession, supplier_id) -> int:
+    """Contacts with a parsed role (R7 stat contacts_with_role)."""
+    return (await db.execute(
+        select(func.count()).select_from(SupplierContact)
+        .where(SupplierContact.supplier_id == supplier_id,
+               SupplierContact.role.is_not(None))
+    )).scalar_one()
+
 
 async def match_categories(db: AsyncSession, names: list[str]) -> tuple[list[Category], list[str]]:
     """Map extracted category strings onto existing categories via names/synonyms.
@@ -157,24 +182,47 @@ async def upsert_supplier_from_extraction(
     existing.last_seen_at = datetime.now(UTC)
     await db.flush()
 
-    # contacts: dedupe on (type, value) — re-crawls must not pile up copies
-    seen_contacts = set(
-        (
-            await db.execute(
-                select(SupplierContact.type, SupplierContact.value).where(
-                    SupplierContact.supplier_id == existing.id
-                )
-            )
-        ).all()
-    )
+    # contacts: a team with roles (R7). Dedupe on (type, value) — re-crawls must
+    # not pile up copies — but DO enrich an existing row when a later extraction
+    # shows the person/role/department the earlier one missed. location_id
+    # attaches a contact to a branch (R1); NULL means supplier-level.
+    existing_contacts = (
+        await db.execute(select(SupplierContact).where(SupplierContact.supplier_id == existing.id))
+    ).scalars().all()
+    by_key = {(c.type, c.value): c for c in existing_contacts}
+
+    def _richness(c: dict) -> int:
+        return sum(1 for f in ("person_name", "role", "department") if c.get(f))
+
+    # models sometimes repeat the same (type, value) per department — keep the
+    # richest variant of each key before writing anything.
+    richest: dict[tuple[str, str], dict] = {}
     for c in data.get("contacts") or []:
         if not c.get("value"):
             continue
-        key = (c.get("type", "phone"), c["value"])
-        if key in seen_contacts:
-            continue
-        seen_contacts.add(key)
-        db.add(SupplierContact(supplier_id=existing.id, type=key[0], value=key[1]))
+        key = (c.get("type") or "phone", str(c["value"]).strip())
+        cur = richest.get(key)
+        if cur is None or _richness(c) > _richness(cur):
+            richest[key] = c
+    for key, c in richest.items():
+        fields = dict(
+            person_name=(c.get("person_name") or None),
+            role=(c.get("role") or None),
+            department=(c.get("department") or None),
+            source_url=source_url or None,
+        )
+        row = by_key.get(key)
+        if row is not None:
+            for f, v in fields.items():
+                setattr(row, f, v or getattr(row, f))
+        else:
+            db.add(SupplierContact(supplier_id=existing.id, type=key[0], value=key[1],
+                                   location_id=c.get("location_id") or None, **fields))
+    # primary contact: the sales/manager line if present, else the first one
+    contacts_now = (
+        await db.execute(select(SupplierContact).where(SupplierContact.supplier_id == existing.id))
+    ).scalars().all()
+    _mark_primary_contact(contacts_now)
 
     # categories: map every extracted string onto the seeded taxonomy via
     # synonyms and attach ALL matches — one supplier may belong to several
@@ -232,6 +280,7 @@ ENRICH_STAT_KEYS = (
     "second_hop_success",
     "suppliers_multi_category",
     "unmapped_categories",
+    "contacts_with_role",
 )
 
 

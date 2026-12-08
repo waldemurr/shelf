@@ -47,6 +47,10 @@ const ru = {
     noContacts: "Контакты не найдены.",
     verified: "проверён",
     notFound: "Поставщик не найден.",
+    contactRole: "{{role}}",
+    contactGeneral: "Основные контакты",
+    primaryContact: "основной",
+    categories: "Категории",
   },
   discover: {
     title: "Найти новых поставщиков",
@@ -150,6 +154,10 @@ const en = {
     noContacts: "No contacts found.",
     verified: "verified",
     notFound: "Supplier not found.",
+    contactRole: "{{role}}",
+    contactGeneral: "General contacts",
+    primaryContact: "primary",
+    categories: "Categories",
   },
   discover: {
     title: "Discover new suppliers",

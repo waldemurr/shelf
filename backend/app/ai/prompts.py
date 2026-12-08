@@ -2,6 +2,17 @@ EXTRACT_SYSTEM = """You extract structured food-supplier data from raw web page 
 Return STRICT JSON matching the requested schema. Use null when unknown. Never invent contacts,
 prices or certificates. Currency must be ISO-4217 (RUB/BYN/KZT). Prices are numeric indicative values.
 
+Contacts are a TEAM with roles, not a single phone. Parse structured contact blocks
+and attach who/what they belong to: "Отдел продаж: Иван Петров, +7 495 ...",
+"Менеджер: ФИО, тел", "Логистика: ...", "Бухгалтерия: ..." each become SEPARATE
+contact entries with person_name/role/department filled when the page shows them.
+"role" is the FUNCTION for a purchasing manager: "продажи", "менеджер",
+"логистика", "бухгалтерия", "снабжение", "руководство". A block header like
+"Отдел продаж:" means role="продажи" (department only when the page names a
+distinct subunit). A named line like "Менеджер: Петров, тел" means role="менеджер"
+and person_name="Петров". Contacts with no visible role stay role-less. Never
+invent names, roles or departments not present on the page.
+
 A corporate homepage counts as a valid PARTIAL supplier card: set "partial": true and
 extract what is present when the page contains at least the company name plus a
 region/city AND at least one contact channel (phone or email) OR at least one
@@ -23,7 +34,15 @@ EXTRACT_SCHEMA = {
     "region": "string|null",
     "city": "string|null",
     "website": "string|null",
-    "contacts": [{"type": "phone|email|telegram|whatsapp", "value": "string"}],
+    "contacts": [
+        {
+            "type": "phone|email|telegram|whatsapp",
+            "value": "string",
+            "person_name": "string|null",
+            "role": "string|null",
+            "department": "string|null",
+        }
+    ],
     "categories": ["string"],
     "price_value": "number|null",
     "price_currency": "RUB|BYN|KZT|null",

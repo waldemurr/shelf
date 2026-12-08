@@ -112,7 +112,13 @@ async def get_supplier(supplier_id: UUID, db: AsyncSession = Depends(get_db)):
     if not s:
         raise HTTPException(404, "not found")
     contacts = (
-        (await db.execute(select(SupplierContact).where(SupplierContact.supplier_id == s.id)))
+        (
+            await db.execute(
+                select(SupplierContact)
+                .where(SupplierContact.supplier_id == s.id)
+                .order_by(SupplierContact.is_primary.desc(), SupplierContact.id)
+            )
+        )
         .scalars()
         .all()
     )
@@ -131,8 +137,20 @@ async def get_supplier(supplier_id: UUID, db: AsyncSession = Depends(get_db)):
     return {
         **_card(s),
         "categories": [{"name_en": c.name_en, "name_ru": c.name_ru} for c in cats],
+        # R7: a team with roles; location_id NULL = supplier-level (HQ) contact
         "contacts": [
-            {"type": c.type, "value": c.value, "is_verified": c.is_verified} for c in contacts
+            {
+                "type": c.type,
+                "value": c.value,
+                "person_name": c.person_name,
+                "role": c.role,
+                "department": c.department,
+                "is_primary": c.is_primary,
+                "location_id": str(c.location_id) if c.location_id else None,
+                "source_url": c.source_url,
+                "is_verified": c.is_verified,
+            }
+            for c in contacts
         ],
         "certificates": s.certificates,
         "delivery_terms": s.delivery_terms,

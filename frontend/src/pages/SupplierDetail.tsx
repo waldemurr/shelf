@@ -5,6 +5,32 @@ import { fetchSupplier } from "../api";
 import { Spinner } from "../components/Spinner";
 import { CompletenessBadge } from "../components/badges";
 import { asText, formatPlace, formatPrice } from "../format";
+import type { SupplierContact } from "../types";
+
+/** R7: contacts are a team with roles — group them for the supplier card. */
+function groupContacts(contacts: SupplierContact[]): { role: string | null; items: SupplierContact[] }[] {
+  const withRole = new Map<string, SupplierContact[]>();
+  const plain: SupplierContact[] = [];
+  for (const c of contacts) {
+    if (c.role) {
+      const key = c.role.toLowerCase();
+      if (!withRole.has(key)) withRole.set(key, []);
+      withRole.get(key)!.push(c);
+    } else {
+      plain.push(c);
+    }
+  }
+  const sections = [...withRole.entries()]
+    // sales/manager lines first, the rest alphabetically
+    .sort(([a], [b]) => {
+      const rank = (r: string) =>
+        /продаж|менеджер|sales/.test(r) ? 0 : /логист| logistics/.test(r) ? 1 : 2;
+      return rank(a) - rank(b) || a.localeCompare(b);
+    })
+    .map(([key, items]) => ({ role: items[0].role ?? key, items }));
+  if (plain.length > 0) sections.push({ role: null, items: plain });
+  return sections;
+}
 
 /** Manager task #2: evaluate one supplier — contacts, price, MOQ, terms. */
 export default function SupplierDetail() {
@@ -117,19 +143,41 @@ export default function SupplierDetail() {
             {s.contacts.length === 0 ? (
               <div className="mt-2 text-sm text-slate-500">{t("supplier.noContacts")}</div>
             ) : (
-              <ul className="mt-2 space-y-2">
-                {s.contacts.map((c, i) => (
-                  <li key={i} className="flex flex-wrap items-center gap-2 text-sm">
-                    <span className="badge bg-slate-100 text-slate-600">{c.type}</span>
-                    <span className="font-medium text-slate-800">{c.value}</span>
-                    {c.is_verified && (
-                      <span className="badge bg-emerald-50 text-emerald-700">
-                        ✓ {t("supplier.verified")}
-                      </span>
-                    )}
-                  </li>
+              <div className="mt-2 space-y-4">
+                {groupContacts(s.contacts).map((section) => (
+                  <div key={section.role ?? "__plain"}>
+                    <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                      {section.role
+                        ? t("supplier.contactRole", { role: section.role })
+                        : t("supplier.contactGeneral")}
+                    </div>
+                    <ul className="mt-1 space-y-2">
+                      {section.items.map((c, i) => (
+                        <li key={i} className="flex flex-wrap items-center gap-2 text-sm">
+                          {c.is_primary && (
+                            <span className="badge bg-sky-50 text-sky-700">
+                              ★ {t("supplier.primaryContact")}
+                            </span>
+                          )}
+                          <span className="badge bg-slate-100 text-slate-600">{c.type}</span>
+                          <span className="font-medium text-slate-800">{c.value}</span>
+                          {c.person_name && (
+                            <span className="text-slate-700">{c.person_name}</span>
+                          )}
+                          {c.department && (
+                            <span className="text-slate-400">· {c.department}</span>
+                          )}
+                          {c.is_verified && (
+                            <span className="badge bg-emerald-50 text-emerald-700">
+                              ✓ {t("supplier.verified")}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ))}
-              </ul>
+              </div>
             )}
           </div>
 

@@ -1,5 +1,10 @@
 /** Shapes returned by the backend API (backend/app/api/routers/*). */
 
+export type CategoryRef = {
+  name_en: string;
+  name_ru: string;
+};
+
 export type SupplierCard = {
   id: string;
   name: string;
@@ -13,11 +18,18 @@ export type SupplierCard = {
   moq_text: string | null;
   data_completeness: number;
   source_url: string | null;
+  categories?: CategoryRef[];
 };
 
 export type SupplierContact = {
   type: string; // phone | email | telegram | whatsapp
   value: string;
+  person_name?: string | null;
+  role?: string | null; // продажи | логистика | бухгалтерия | ...
+  department?: string | null;
+  is_primary?: boolean;
+  location_id?: string | null; // null = supplier-level (HQ)
+  source_url?: string | null;
   is_verified: boolean;
 };
 

@@ -25,6 +25,20 @@ export default function SupplierCardItem({ supplier }: { supplier: SupplierCard 
       {supplier.description && (
         <p className="mt-2 line-clamp-2 text-sm text-slate-700">{supplier.description}</p>
       )}
+      {supplier.categories && supplier.categories.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1">
+          {supplier.categories.slice(0, 5).map((c) => (
+            <span key={c.name_en} className="badge bg-emerald-50 text-emerald-700">
+              {i18n.language === "ru" ? c.name_ru : c.name_en}
+            </span>
+          ))}
+          {supplier.categories.length > 5 && (
+            <span className="badge bg-slate-100 text-slate-500">
+              +{supplier.categories.length - 5}
+            </span>
+          )}
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap gap-2">
         {price && (
           <span className="badge bg-sky-50 text-sky-700">
