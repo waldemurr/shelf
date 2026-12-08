@@ -24,6 +24,10 @@ class RedisArqQueue:
             self._pool = await create_pool(RedisSettings.from_dsn(settings.REDIS_URL))
         return self._pool
 
+    async def redis_client(self):
+        """Raw redis pool for non-queue uses (agent cache, rate limits)."""
+        return await self._get_pool()
+
     async def enqueue(self, topic: str, payload: dict) -> str:
         pool = await self._get_pool()
         job_name = TOPIC_TO_JOB[topic]

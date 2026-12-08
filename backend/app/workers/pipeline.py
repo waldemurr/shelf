@@ -14,7 +14,21 @@ def _completeness(d: dict) -> float:
     present = sum(1 for f in fields if d.get(f))
     return round(present / len(fields), 2)
 
-async def upsert_supplier_from_extraction(db: AsyncSession, data: dict, source_url: str) -> Supplier:
+def supplier_field_count(data: dict) -> int:
+    """How many meaningful supplier fields the extraction produced."""
+    fields = ["description", "website", "region", "city", "contacts",
+              "categories", "moq_text", "delivery_terms", "price_value"]
+    n = 0
+    for f in fields:
+        v = data.get(f)
+        if isinstance(v, list) and v:
+            n += 1
+        elif v and not isinstance(v, list):
+            n += 1
+    return n
+
+async def upsert_supplier_from_extraction(db: AsyncSession, data: dict, source_url: str,
+                                          meta: dict | None = None) -> Supplier:
     name = (data.get("name") or "").strip()
     if not name:
         raise ValueError("empty supplier name")
@@ -48,6 +62,9 @@ async def upsert_supplier_from_extraction(db: AsyncSession, data: dict, source_u
         existing.certificates = {"items": data["certificates"]}
     existing.delivery_terms = data.get("delivery_terms") or existing.delivery_terms
     existing.data_completeness = _completeness(data)
+    # enrichment bookkeeping: partial-card flag, second-hop url, source notes
+    existing.meta = {**(existing.meta or {}), **(meta or {}),
+                     "partial": bool(data.get("partial"))}
     existing.last_seen_at = datetime.now(timezone.utc)
     await db.flush()
 
@@ -95,3 +112,29 @@ async def register_discovered_source(db: AsyncSession, base_url: str, adapter_ke
     db.add(src)
     await db.flush()
     return src
+
+
+ENRICH_STAT_KEYS = (
+    "suppliers_partial", "suppliers_full", "second_hop_triggered", "second_hop_success",
+)
+
+
+async def record_enrich_stats(run_id: str | None, updates: dict) -> None:
+    """Merge enrichment counters into discovery_runs.stats (the enrich task runs
+    in a separate job from discovery, so stats are updated in place)."""
+    if not run_id:
+        return
+    updates = {k: v for k, v in updates.items() if k in ENRICH_STAT_KEYS and v}
+    if not updates:
+        return
+    from app.db.models import DiscoveryRun
+    from app.db.session import SessionLocal
+    async with SessionLocal() as db:
+        run = await db.get(DiscoveryRun, run_id)
+        if run is None:
+            return
+        stats = dict(run.stats or {})
+        for k, v in updates.items():
+            stats[k] = stats.get(k, 0) + v
+        run.stats = stats
+        await db.commit()

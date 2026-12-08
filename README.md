@@ -125,8 +125,20 @@ With `ENABLE_CAMOUFOX=true` the worker runs a stealth-Firefox (camoufox) browser
   or returns JS-only content, it is re-fetched through the browser before being
   classified.
 
-The browser build (~200 MB) is baked into the backend image (`python -m camoufox fetch`);
-launching it costs seconds and is reused across fetches.
+The browser build is **not** baked into the backend image (it added ~1.3 GB and
+~10 min to every rebuild). It lives in the `camoufox_data` volume, mounted into the
+`worker` only (`api` never browses). One-time setup after the first build:
+
+```bash
+docker compose --profile init run --rm camoufox-fetch   # downloads the browser into the volume
+docker compose up -d                                     # normal start
+```
+
+Set `CAMOUFOX_CACHE_DIR` / the compose `XDG_CACHE_HOME` mount so the path is
+deterministic. If the volume is empty, the worker logs
+`Camoufox browser not installed — run the init profile` and falls back to plain
+httpx instead of crashing silently. Launching the browser costs seconds; it is
+reused across fetches.
 
 ---
 
@@ -151,8 +163,85 @@ launching it costs seconds and is reused across fetches.
    `score = f(category_match, region_match, completeness, freshness, price_presence)`.
 5. **Rationale** — top-N suppliers + query → LLM 1–2 sentence "why contact", cached per
    (query, supplier-set).
-6. **Agent** — `POST /agent/query` → tool-calling over read-only `search_suppliers`,
-   `get_supplier`, `discover`.
+6. **Agent** — `POST /agent/ask {query, confirm_discovery?}` → tool-calling over read-only
+   `search_suppliers`, `get_supplier`, `propose_discovery`, `start_discovery`,
+   `get_discovery_status` (native tools, or the JSON fallback with the same contract).
+
+### Discovery observability (found vs known, per-run stats)
+
+`GET /discover/{run_id}` returns `{sources_found, sources_new, sources_existing,
+suppliers_found, status, stats}`. `sources_found` is the total; `sources_new` counts
+URLs registered this run, `sources_existing` counts URLs already in the database —
+re-running the same query shows "все найденные источники уже в базе" instead of a
+misleading `0/0`. The UI Discover page renders the breakdown plus a collapsible
+details block with the raw `stats` blob. Engineering aggregate:
+`GET /admin/discovery/stats?since=<iso>` → mean/median `sources_new`, rounds,
+duration, tokens across runs.
+
+Each run's `stats` JSONB records: `rounds`, `queries_tried`, `urls_fetched`,
+`camoufox_fallbacks`, `junk_prefiltered`, `rejection_reasons` (top-10 counter),
+`seed_sites_proposed/verified`, `duration_ms`, `llm` (calls / tokens in / out,
+counted via a contextvar accumulator reset per run), and enrichment outcomes
+(`suppliers_partial`, `suppliers_full`, `second_hop_triggered`, `second_hop_success`).
+
+### Enrichment: homepages become (partial) suppliers
+
+Discovered sources are crawled and extracted with a relaxed prompt: a corporate
+homepage with a company name + region/city + (a contact channel OR a category hint)
+is accepted as a **partial** supplier card (`meta.partial=true`,
+`data_completeness<1`) — no product listing required. When the first extraction
+yields fewer than `ENRICH_MIN_FIELDS` non-null fields and `ENRICH_SECOND_HOP=true`,
+the worker HEAD-checks `/contacts,/contact,/about,/o-kompanii,/catalog,/produkty,
+/kontakty` (`ENRICH_SECOND_HOP_PATHS`) on the same domain, crawls the first 200,
+re-extracts, and merges non-destructively (first hop wins; lists union;
+`meta.second_hop_url` records the hop). At most one second hop, per-domain rate
+limited by the shared fetcher.
+
+### Agent consent flow
+
+1. The agent prefers `search_suppliers`. If results < `DISCOVER_MIN_RESULTS`, it
+   calls **`propose_discovery`** (read-only) and stops: the response has
+   `action="propose_discovery"` with `awaiting_confirmation: true`.
+2. The frontend asks the user to confirm; the next request passes
+   `confirm_discovery: true`, which is the only way `start_discovery` executes
+   (the tool's own `confirmed` argument must also be true).
+3. `get_discovery_status(run_id)` returns the same shape as `GET /discover/{run_id}`
+   (including `sources_new`/`sources_existing`/`stats`).
+4. Rate limit: `start_discovery` is allowed once per `AGENT_DISCOVER_COOLDOWN_SECONDS`
+   (default 600 s) per user; afterwards the API returns **429** with
+   `retry_after_seconds`.
+5. `(query, region) → filters` are cached in Redis (`agent:filters:<sha1>`,
+   `AGENT_FILTERS_CACHE_TTL_SECONDS`, default 1 h) — a repeated ask skips the
+   extraction LLM call.
+
+Unified response contract, identical in native-tool and `json_fallback` modes
+(force with `LLM_SUPPORTS_TOOLS=false`):
+
+```json
+{
+  "action": "search | propose_discovery | start_discovery | get_discovery_status | answer",
+  "filters": {"q": "...", "category": null, "region": null},
+  "result": {"...tool-specific payload..."},
+  "rationale": "string",
+  "tool_mode": "native | json_fallback",
+  "tools_unavailable_reason": null
+}
+```
+
+Live smoke test:
+
+```bash
+TOKEN=...  # login token
+curl -s -X POST localhost:8502/api/agent/ask -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"где купить муку оптом в Казани?"}' | jq '{action, rationale, tool_mode}'
+# -> action=propose_discovery; then confirm:
+curl -s -X POST localhost:8502/api/agent/ask -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"да, запусти поиск по муке в Казани","confirm_discovery":true}' \
+  | jq '{action, result}'
+# second immediate start -> HTTP 429 with retry_after_seconds
+```
 
 ---
 

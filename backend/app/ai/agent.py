@@ -2,11 +2,16 @@
 
 Uses native OpenAI function-calling when the provider supports `tools`;
 otherwise degrades to asking the model for a JSON action object and executes
-it directly. The agent can only search/read suppliers and start a discovery
-run — never mutate supplier data.
+it directly. The agent can search/read suppliers and — only with the user's
+explicit consent — propose/start a discovery run. It never mutates supplier
+data.
+
+Every response uses one unified contract regardless of tool mode:
+{"action", "filters", "result", "rationale", "tool_mode", "tools_unavailable_reason"}
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 from typing import Any
@@ -24,16 +29,33 @@ from app.queue.topics import DISCOVER_REQUESTS
 logger = logging.getLogger(__name__)
 
 SYSTEM = """You are a food-supplier discovery assistant for a purchasing manager.
-Use the provided tools to search suppliers and start discovery runs. Be concise and factual.
-Only reference suppliers returned by tools; never invent companies or contacts."""
+Use the provided tools to search suppliers and, when justified, propose discovery runs.
+Be concise and factual. Only reference suppliers returned by tools; never invent
+companies or contacts.
+
+Guardrails:
+- Prefer search_suppliers first. Only if it returns fewer than {min_results} results,
+  call propose_discovery and STOP — wait for the user's approval.
+- NEVER call start_discovery unless the user has explicitly approved the proposed
+  run (their message confirms it). Discovery is expensive: minutes of browsing
+  and multiple LLM calls.
+- Don't invent regions; only use regions the user named (RU/BY/KZ or a city).
+- Always state why discovery is needed in the rationale.
+- Never expose raw tool JSON to the user; speak in their language.""".format(
+    min_results=settings.DISCOVER_MIN_RESULTS,
+)
 
 FALLBACK_SYSTEM = SYSTEM + """
+
 You have NO function-calling capability here. Instead, reply with ONLY a JSON object:
-{"action": "search_suppliers" | "get_supplier" | "discover" | "answer",
- "args": {...}, "answer": "short final answer if action=answer"}
-- search_suppliers args: {"query": "...", "limit": 5}
-- get_supplier args: {"supplier_id": "..."} or {"name": "..."}
-- discover args: {"query": "...", "region": "RU"|"BY"|"KZ"|null}
+{"action": "search" | "propose_discovery" | "start_discovery" | "get_discovery_status" | "answer",
+ "params": {...}, "rationale": "one short sentence why",
+ "answer": "short final answer if action=answer"}
+- search params: {"query": "...", "limit": 5}
+- propose_discovery params: {"query": "...", "region": "RU"|"BY"|"KZ"|null} — proposes, does NOT start
+- start_discovery params: {"query": "...", "region": "RU"|"BY"|"KZ"|null} — only when the user
+  already approved the proposal; the router still refuses without an explicit confirm flag
+- get_discovery_status params: {"run_id": "..."}
 """
 
 TOOLS: list[dict[str, Any]] = [
@@ -69,33 +91,159 @@ TOOLS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
-            "name": "discover",
-            "description": "Start a web discovery run for new food suppliers.",
+            "name": "propose_discovery",
+            "description": (
+                "Propose (do NOT start) a web discovery run for new suppliers. "
+                f"Use when search yields fewer than {settings.DISCOVER_MIN_RESULTS} results. "
+                "Stop and wait for the user's approval after calling this."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "query": {"type": "string"},
                     "region": {"type": "string", "enum": ["RU", "BY", "KZ"]},
+                    "rationale": {"type": "string"},
                 },
                 "required": ["query"],
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "start_discovery",
+            "description": (
+                "Start a discovery run. Only after the user explicitly approved "
+                "the propose_discovery suggestion."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "region": {"type": "string", "enum": ["RU", "BY", "KZ"]},
+                    "confirmed": {"type": "boolean"},
+                },
+                "required": ["query", "confirmed"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "get_discovery_status",
+            "description": "Check the status/counters of a discovery run by run_id.",
+            "parameters": {
+                "type": "object",
+                "properties": {"run_id": {"type": "string"}},
+                "required": ["run_id"],
+            },
+        },
+    },
 ]
 
+DISCOVERY_RATE_LIMIT_KEY = "agent:discover:{user_id}"
+FILTERS_CACHE_KEY = "agent:filters:{sha1}"
 
-def _supplier_card(s: Supplier) -> dict[str, Any]:
+
+class DiscoveryRateLimited(Exception):
+    """start_discovery called inside the per-user cooldown."""
+
+    def __init__(self, retry_after: int) -> None:
+        self.retry_after = retry_after
+        super().__init__(f"discovery cooldown: retry in {retry_after}s")
+
+
+async def _extract_filters(db_query: str, region: str | None) -> dict[str, Any]:
+    """LLM-extracted structured filters for the user's ask, cached in Redis for
+    AGENT_FILTERS_CACHE_TTL_SECONDS (a cache hit skips the LLM call entirely)."""
+    normalized = " ".join(db_query.lower().split())
+    key = FILTERS_CACHE_KEY.format(sha1=hashlib.sha1(
+        f"{normalized}|{region or ''}".encode()
+    ).hexdigest())
+    try:
+        redis = await queue.redis_client()
+        cached = await redis.get(key)
+    except Exception as e:  # Redis down must not kill the agent
+        logger.warning("agent: filters cache read failed: %s", e)
+        cached = None
+    if cached:
+        try:
+            return json.loads(cached)
+        except ValueError:
+            pass
+
+    filters: dict[str, Any] = {"q": db_query, "category": None, "region": region}
+    try:
+        result = await llm.chat_json(
+            "agent",
+            "Extract structured search filters from a purchasing manager's question about "
+            "food suppliers. Return STRICT JSON: "
+            '{"q": "cleaned free-text query", "category": "product category or null", '
+            '"region": "RU"|"BY"|"KZ"|city|null}. Use only regions/products the user named; '
+            "never invent values.",
+            db_query,
+            max_tokens=200,
+        )
+        if result.ok:
+            data = result.data
+            if data.get("q"):
+                filters["q"] = str(data["q"])
+            filters["category"] = data.get("category") or None
+            filters["region"] = data.get("region") or region
+    except LLMError as e:
+        logger.warning("agent: filter extraction failed: %s", e)
+
+    try:
+        redis = await queue.redis_client()
+        await redis.set(key, json.dumps(filters, ensure_ascii=False),
+                        ex=settings.AGENT_FILTERS_CACHE_TTL_SECONDS)
+    except Exception as e:
+        logger.warning("agent: filters cache write failed: %s", e)
+    return filters
+
+
+async def _discovery_cooldown_remaining(user_id: str | None) -> int:
+    """Seconds left in the per-user start_discovery cooldown (0 = allowed)."""
+    if not user_id:
+        return 0
+    try:
+        redis = await queue.redis_client()
+        ttl = await redis.ttl(DISCOVERY_RATE_LIMIT_KEY.format(user_id=user_id))
+        return max(ttl, 0)
+    except Exception as e:
+        logger.warning("agent: cooldown check failed: %s", e)
+        return 0
+
+
+async def _mark_discovery_started(user_id: str | None) -> None:
+    if not user_id:
+        return
+    try:
+        redis = await queue.redis_client()
+        await redis.set(
+            DISCOVERY_RATE_LIMIT_KEY.format(user_id=user_id), "1",
+            ex=settings.AGENT_DISCOVER_COOLDOWN_SECONDS,
+        )
+    except Exception as e:
+        logger.warning("agent: cooldown write failed: %s", e)
+
+
+def _discovery_status(run: DiscoveryRun) -> dict[str, Any]:
+    """Same shape as GET /discover/{run_id}."""
     return {
-        "id": str(s.id), "name": s.name, "description": s.description,
-        "website": s.website, "region": s.region, "city": s.city,
-        "price_value": s.price_value, "price_currency": s.price_currency,
-        "price_unit": s.price_unit, "moq_text": s.moq_text,
-        "delivery_terms": s.delivery_terms, "data_completeness": s.data_completeness,
+        "run_id": str(run.id), "status": run.status,
+        "query": run.query, "region": run.region,
+        "sources_found": run.sources_found,
+        "sources_new": run.sources_new,
+        "sources_existing": run.sources_existing,
+        "suppliers_found": run.suppliers_found,
+        "stats": run.stats or {},
     }
 
 
-async def _exec_tool(db: AsyncSession, name: str, args: dict[str, Any]) -> dict[str, Any]:
-    """Read-only tool execution. Returns a JSON-serializable result."""
+async def _exec_tool(db: AsyncSession, name: str, args: dict[str, Any],
+                     confirm_discovery: bool, user_id: str | None) -> dict[str, Any]:
+    """Read-only tool execution (discovery start is consent-gated)."""
     if name == "search_suppliers":
         q = (args.get("query") or "").strip()
         limit = min(int(args.get("limit") or 5), 20)
@@ -106,7 +254,7 @@ async def _exec_tool(db: AsyncSession, name: str, args: dict[str, Any]) -> dict[
                 Supplier.description.ilike(like),
             )).limit(limit)
         )).scalars().all()
-        return {"suppliers": [_supplier_card(s) for s in rows]}
+        return {"suppliers": [_supplier_card(s) for s in rows], "count": len(rows)}
     if name == "get_supplier":
         s = None
         if args.get("supplier_id"):
@@ -119,20 +267,87 @@ async def _exec_tool(db: AsyncSession, name: str, args: dict[str, Any]) -> dict[
                 select(Supplier).where(Supplier.name.ilike(f"%{args['name']}%"))
             )).scalars().first()
         return {"supplier": _supplier_card(s) if s else None}
-    if name == "discover":
-        run = DiscoveryRun(user_id=None, query=args.get("query") or "",
+    if name == "propose_discovery":
+        # Read-only: never starts anything.
+        return {
+            "proposed": True,
+            "query": args.get("query") or "",
+            "region": args.get("region"),
+            "rationale": args.get("rationale") or "search results were insufficient",
+        }
+    if name == "start_discovery":
+        if not (confirm_discovery and args.get("confirmed") is True):
+            return {
+                "started": False,
+                "refused": "discovery not confirmed by the user; call propose_discovery "
+                           "and wait for explicit approval",
+            }
+        remaining = await _discovery_cooldown_remaining(user_id)
+        if remaining > 0:
+            # Surfaces as HTTP 429 from the router (the agent itself is stateless).
+            raise DiscoveryRateLimited(remaining)
+        run = DiscoveryRun(user_id=user_id, query=args.get("query") or "",
                            region=args.get("region"), status="pending")
         db.add(run)
-        await db.flush()
+        await db.commit()  # the worker polls the row: it must exist before the job runs
         await queue.enqueue(DISCOVER_REQUESTS, {"run_id": str(run.id)})
-        return {"run_id": str(run.id), "status": "pending",
-                "note": "discovery run started; results appear when it finishes"}
+        await _mark_discovery_started(user_id)
+        return {
+            "started": True, "run_id": str(run.id), "status": "pending",
+            "note": "discovery run started; check get_discovery_status or poll "
+                    f"GET /discover/{run.id} for progress",
+        }
+    if name == "get_discovery_status":
+        import uuid as _uuid
+        run = None
+        raw = (args.get("run_id") or "").strip()
+        try:
+            run = await db.get(DiscoveryRun, _uuid.UUID(raw))
+        except (ValueError, TypeError):
+            run = None
+        if run is None:
+            return {"error": "run not found", "run_id": raw}
+        return _discovery_status(run)
     return {"error": f"unknown tool {name}"}
 
 
-async def run_agent(db: AsyncSession, query: str) -> dict[str, Any]:
-    """Answer a user query; returns answer + which tool mode was used."""
-    actions: list[dict[str, Any]] = []
+def _supplier_card(s: Supplier) -> dict[str, Any]:
+    return {
+        "id": str(s.id), "name": s.name, "description": s.description,
+        "website": s.website, "region": s.region, "city": s.city,
+        "price_value": s.price_value, "price_currency": s.price_currency,
+        "price_unit": s.price_unit, "moq_text": s.moq_text,
+        "delivery_terms": s.delivery_terms, "data_completeness": s.data_completeness,
+    }
+
+
+def _unified(action: str, filters: dict, result: Any, rationale: str,
+             tool_mode: str, tools_unavailable_reason: str | None = None) -> dict[str, Any]:
+    return {
+        "action": action,
+        "filters": filters,
+        "result": result,
+        "rationale": rationale,
+        "tool_mode": tool_mode,
+        "tools_unavailable_reason": tools_unavailable_reason,
+    }
+
+
+def _normalize_fallback_action(action: str) -> str:
+    return {
+        "search_suppliers": "search",
+        "search": "search",
+        "propose_discovery": "propose_discovery",
+        "start_discovery": "start_discovery",
+        "get_discovery_status": "get_discovery_status",
+        "discover": "propose_discovery",  # legacy fallback verb
+    }.get(action, "answer")
+
+
+async def run_agent(db: AsyncSession, query: str, confirm_discovery: bool = False,
+                    user_id: str | None = None) -> dict[str, Any]:
+    """Answer a user query; always returns the unified output contract."""
+    filters = await _extract_filters(query, None)
     try:
         caps = await llm.probe_capabilities()
     except LLMError as e:
@@ -143,58 +358,135 @@ async def run_agent(db: AsyncSession, query: str) -> dict[str, Any]:
         raise LLMError("LLM provider unreachable; agent unavailable")
 
     if caps.tools:
-        mode = "native"
-        messages: list[dict[str, Any]] = [
-            {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": query},
-        ]
-        model = settings.LLM_MODEL_AGENT or settings.LLM_MODEL
-        answer = ""
-        for _ in range(4):  # bounded tool loop
-            msg = await llm.chat(messages, model, temperature=0.2, tools=TOOLS, tool_choice="auto")
-            calls = msg.get("tool_calls") or []
-            messages.append(msg)
-            if not calls:
-                answer = (msg.get("content") or "").strip()
-                break
-            for call in calls:
-                fn = (call.get("function") or {})
-                name = fn.get("name") or ""
-                raw = fn.get("args", fn.get("arguments") or "{}")
-                parsed = raw if isinstance(raw, dict) else (extract_json(raw) or {})
-                result = await _exec_tool(db, name, parsed if isinstance(parsed, dict) else {})
-                actions.append({"tool": name, "args": parsed, "result": result})
-                messages.append({"role": "tool", "tool_call_id": call.get("id"),
-                                 "content": json.dumps(result, ensure_ascii=False)[:4000]})
-        if not answer:
-            answer = "(tool loop exhausted without a final answer)"
-        return {"answer": answer, "tool_mode": mode, "actions": actions}
+        return await _run_native(db, query, filters, confirm_discovery, user_id)
+    reason = "provider does not support function calling"
+    return await _run_fallback(db, query, filters, confirm_discovery, user_id, reason)
 
-    # Degraded mode: no native tools; ask for a JSON action and execute once.
+
+async def _run_native(db: AsyncSession, query: str, filters: dict,
+                      confirm_discovery: bool, user_id: str | None) -> dict[str, Any]:
+    mode = "native"
+    system = SYSTEM
+    if confirm_discovery:
+        # The frontend passed the consent flag for a previously proposed run;
+        # tell the model so it does not re-propose forever.
+        system += ("\n\nThe user has APPROVED the discovery run you proposed earlier. "
+                   "Call start_discovery now with confirmed=true using the same query, "
+                   "then report the run_id.")
+    messages: list[dict[str, Any]] = [
+        {"role": "system", "content": system},
+        {"role": "user", "content": query},
+    ]
+    model = settings.LLM_MODEL_AGENT or settings.LLM_MODEL
+    answer = ""
+    rationale = ""
+    last_action = "search"
+    last_result: Any = None
+    started_run: dict | None = None
+    proposal: dict | None = None
+
+    for _ in range(4):  # bounded tool loop
+        msg = await llm.chat(messages, model, temperature=0.2, tools=TOOLS, tool_choice="auto")
+        calls = msg.get("tool_calls") or []
+        messages.append(msg)
+        if not calls:
+            answer = (msg.get("content") or "").strip()
+            break
+        for call in calls:
+            fn = (call.get("function") or {})
+            name = fn.get("name") or ""
+            raw = fn.get("args", fn.get("arguments") or "{}")
+            parsed = raw if isinstance(raw, dict) else (extract_json(raw) or {})
+            result = await _exec_tool(db, name, parsed if isinstance(parsed, dict) else {},
+                                      confirm_discovery, user_id)
+            rationale = rationale or str(parsed.get("rationale") or "")
+            last_action = name
+            last_result = result
+            if name == "propose_discovery" and result.get("proposed"):
+                proposal = result
+            if name == "start_discovery" and result.get("started"):
+                started_run = result
+            messages.append({"role": "tool", "tool_call_id": call.get("id"),
+                             "content": json.dumps(result, ensure_ascii=False)[:4000]})
+    if not answer:
+        answer = "(tool loop exhausted without a final answer)"
+
+    if started_run is not None:
+        return _unified("start_discovery", filters, started_run,
+                        rationale or answer, mode)
+    if proposal is not None:
+        return _unified("propose_discovery", filters,
+                        {**proposal, "awaiting_confirmation": True},
+                        rationale or proposal.get("rationale") or answer, mode)
+    return _unified(
+        "search" if last_action == "search_suppliers" else ("get_discovery_status" if last_action == "get_discovery_status" else "answer"),
+        filters,
+        last_result if last_result is not None else {"answer": answer},
+        rationale or answer, mode,
+    )
+
+
+async def _run_fallback(db: AsyncSession, query: str, filters: dict,
+                        confirm_discovery: bool, user_id: str | None,
+                        tools_unavailable_reason: str) -> dict[str, Any]:
     mode = "json_fallback"
     model = settings.LLM_MODEL_AGENT or settings.LLM_MODEL
-    result = await llm.chat_json("agent", FALLBACK_SYSTEM, query, max_tokens=512)
+    fallback_system = FALLBACK_SYSTEM
+    if confirm_discovery:
+        fallback_system += ("\n\nThe user has APPROVED the discovery run you proposed "
+                            "earlier: emit action=start_discovery with the same params now.")
+    result = await llm.chat_json("agent", fallback_system, query, max_tokens=512)
     if not result.ok:
         raise LLMError(f"agent fallback produced no usable JSON: {result.error}")
     decision = result.data
-    action = decision.get("action") or "answer"
-    args = decision.get("args") or {}
-    if not isinstance(args, dict):
-        args = {}
+    action = _normalize_fallback_action(decision.get("action") or "answer")
+    params = decision.get("params") or {}
+    if not isinstance(params, dict):
+        params = {}
     answer = decision.get("answer") or ""
-    if action in {"search_suppliers", "get_supplier", "discover"}:
-        tool_result = await _exec_tool(db, action, args)
-        actions.append({"tool": action, "args": args, "result_summary": str(tool_result)[:200]})
-        try:
-            summary = await llm.chat_text(
-                "agent",
-                SYSTEM,
-                f"User question: {query}\nTool {action} returned:\n{tool_result}\n"
-                "Summarize concisely in the user's language.",
-                max_tokens=400,
-            )
-            answer = summary or answer
-        except LLMError as e:
-            logger.warning("agent fallback summary failed: %s", e)
-            answer = answer or str(tool_result)[:1000]
-    return {"answer": answer, "tool_mode": mode, "actions": actions}
+    rationale = decision.get("rationale") or ""
+
+    if action == "answer":
+        return _unified("answer", filters, {"answer": answer}, rationale, mode,
+                        tools_unavailable_reason)
+
+    if action == "start_discovery":
+        # The router decides: without the request-level confirm flag, refuse and
+        # degrade to a proposal.
+        if not confirm_discovery:
+            proposal = {
+                "proposed": True, "query": params.get("query") or "",
+                "region": params.get("region"),
+                "rationale": rationale or "discovery requires your confirmation",
+                "awaiting_confirmation": True,
+            }
+            return _unified("propose_discovery", filters, proposal,
+                            rationale or proposal["rationale"], mode,
+                            tools_unavailable_reason)
+
+    tool_name = {"search": "search_suppliers"}.get(action, action)
+    tool_result = await _exec_tool(db, tool_name, params, confirm_discovery, user_id)
+    if action == "propose_discovery":
+        tool_result = {**tool_result, "awaiting_confirmation": True}
+        return _unified(action, filters, tool_result,
+                        rationale or str(tool_result.get("rationale") or ""), mode,
+                        tools_unavailable_reason)
+    if action == "start_discovery" and not tool_result.get("started"):
+        return _unified(action, filters, tool_result, rationale, mode,
+                        tools_unavailable_reason)
+
+    try:
+        summary = await llm.chat_text(
+            "agent",
+            SYSTEM,
+            f"User question: {query}\nTool {action} returned:\n{tool_result}\n"
+            "Summarize concisely in the user's language.",
+            max_tokens=400,
+        )
+        answer = summary or answer
+    except LLMError as e:
+        logger.warning("agent fallback summary failed: %s", e)
+        answer = answer or str(tool_result)[:1000]
+    return _unified(action, filters,
+                    {"result": tool_result, "answer": answer},
+                    rationale or answer, mode, tools_unavailable_reason)

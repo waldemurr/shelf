@@ -104,7 +104,14 @@ export async function startDiscover(query: string, region?: string): Promise<Dis
     query,
     region: region || null,
   });
-  return { run_id: data.run_id, status: data.status, sources_found: 0, suppliers_found: 0 };
+  return {
+    run_id: data.run_id,
+    status: data.status,
+    sources_found: 0,
+    sources_new: 0,
+    sources_existing: 0,
+    suppliers_found: 0,
+  };
 }
 
 export async function fetchDiscoverRun(runId: string): Promise<DiscoverRun> {
@@ -114,7 +121,27 @@ export async function fetchDiscoverRun(runId: string): Promise<DiscoverRun> {
 
 // --- agent ---
 
-export async function askAgent(query: string): Promise<string> {
-  const { data } = await api.post<{ answer: string }>("/agent/ask", { query });
-  return data.answer;
+export type AgentAction =
+  | "search"
+  | "propose_discovery"
+  | "start_discovery"
+  | "get_discovery_status"
+  | "answer";
+
+/** Unified agent contract — identical in native tool and json_fallback modes. */
+export type AgentResponse = {
+  action: AgentAction;
+  filters: { q?: string; category?: string | null; region?: string | null };
+  result: Record<string, unknown>;
+  rationale: string;
+  tool_mode: "native" | "json_fallback";
+  tools_unavailable_reason: string | null;
+};
+
+export async function askAgent(query: string, confirmDiscovery = false): Promise<AgentResponse> {
+  const { data } = await api.post<AgentResponse>("/agent/ask", {
+    query,
+    confirm_discovery: confirmDiscovery,
+  });
+  return data;
 }

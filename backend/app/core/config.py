@@ -52,6 +52,27 @@ class Settings(BaseSettings):
     DISCOVER_MAX_ROUNDS: int = 3
     DISCOVER_TARGET_SOURCES: int = 3
     DISCOVER_QUERIES_PER_ROUND: int = 3
+    # The agent proposes discovery when a search returns fewer results than this.
+    DISCOVER_MIN_RESULTS: int = 3
+
+    # ---- Agent ----
+    # (query, region) -> filters cache, so repeated asks skip the extraction call.
+    AGENT_FILTERS_CACHE_TTL_SECONDS: int = 3600
+    # start_discovery cooldown per user (Redis SETNX): max one run per window.
+    AGENT_DISCOVER_COOLDOWN_SECONDS: int = 600
+
+    # ---- Enrichment (homepage -> supplier) ----
+    # Accept a corporate homepage as a partial supplier card; otherwise a
+    # discovered source registers but no supplier row is ever created.
+    ENRICH_SECOND_HOP: bool = True
+    ENRICH_MIN_FIELDS: int = 3
+    ENRICH_SECOND_HOP_PATHS: str = "/contacts,/contact,/about,/o-kompanii,/catalog,/produkty,/kontakty"
+
+    # ---- Agent ----
+    # (query, region) -> filters cache, so repeated asks skip the extraction call.
+    AGENT_FILTERS_CACHE_TTL_SECONDS: int = 3600
+    # start_discovery cooldown per user (Redis SETNX): max one run per window.
+    AGENT_DISCOVER_COOLDOWN_SECONDS: int = 600
 
     QUEUE_BACKEND: str = "redis_arq"
     QUEUE_LAG_PAUSE_THRESHOLD: int = 1000

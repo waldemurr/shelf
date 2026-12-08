@@ -1,6 +1,15 @@
 EXTRACT_SYSTEM = """You extract structured food-supplier data from raw web page text.
 Return STRICT JSON matching the requested schema. Use null when unknown. Never invent contacts,
-prices or certificates. Currency must be ISO-4217 (RUB/BYN/KZT). Prices are numeric indicative values."""
+prices or certificates. Currency must be ISO-4217 (RUB/BYN/KZT). Prices are numeric indicative values.
+
+A corporate homepage counts as a valid PARTIAL supplier card: set "partial": true and
+extract what is present when the page contains at least the company name plus a
+region/city AND at least one contact channel (phone or email) OR at least one
+category hint (product/industry terms like "мука", "упаковка", "опт"). Do NOT
+require a product listing or price. Example: a homepage with an "О компании"
+section and a "Контакты" block showing a phone and a city IS a valid partial
+supplier. Use "partial": false only for full catalog/product pages with detailed
+offerings. If the page is not a supplier at all, set "is_supplier_page": false."""
 
 EXTRACT_SCHEMA = {
     "name": "string|null",
@@ -16,14 +25,16 @@ EXTRACT_SCHEMA = {
     "moq_text": "string|null",
     "certificates": [{"name": "string", "url": "string|null"}],
     "delivery_terms": "string|null",
+    "partial": "boolean",
     "is_supplier_page": "boolean",
     "confidence": "number"
 }
 
 CLASSIFY_SYSTEM = """Decide if the page belongs to a food-supplier company (wholesale food
 distributor, food producer selling B2B, ingredients or packaging supplier) in RU/BY/KZ.
-A corporate homepage of such a company counts, even without prices on the page itself.
-News portals, blogs, glossaries, educational content and unrelated businesses do not.
+A corporate homepage of such a company counts, even without prices on the page itself —
+contacts (phone/email) or product/industry hints are enough. News portals, blogs,
+glossaries, educational content and unrelated businesses do not.
 Return STRICT JSON: {"is_supplier_page": bool, "confidence": 0..1, "reason": "short"}."""
 
 RATIONALE_SYSTEM = """You write ONE short sentence (max 140 chars) explaining why a purchasing

@@ -31,5 +31,15 @@ async def get_discover(run_id: UUID, db: AsyncSession = Depends(get_db), user=De
     )).scalars().first()
     if not run:
         raise HTTPException(404, "not found")
-    return {"run_id": str(run.id), "status": run.status,
-            "sources_found": run.sources_found, "suppliers_found": run.suppliers_found}
+    return {
+        "run_id": str(run.id),
+        "status": run.status,
+        "query": run.query,
+        "region": run.region,
+        # sources_found stays the total (new + existing) for backward compatibility
+        "sources_found": run.sources_found,
+        "sources_new": run.sources_new,
+        "sources_existing": run.sources_existing,
+        "suppliers_found": run.suppliers_found,
+        "stats": run.stats or {},
+    }

@@ -45,5 +45,27 @@ export type DiscoverRun = {
   run_id: string;
   status: DiscoverStatus;
   sources_found: number;
+  sources_new: number;
+  sources_existing: number;
   suppliers_found: number;
+  query?: string;
+  region?: string | null;
+  stats?: DiscoverStats;
+};
+
+export type DiscoverStats = {
+  rounds?: number;
+  queries_tried?: string[];
+  urls_fetched?: number;
+  camoufox_fallbacks?: number;
+  junk_prefiltered?: number;
+  duration_ms?: number;
+  seed_sites_proposed?: number;
+  seed_sites_verified?: number;
+  suppliers_partial?: number;
+  suppliers_full?: number;
+  second_hop_triggered?: number;
+  second_hop_success?: number;
+  rejection_reasons?: Record<string, number>;
+  llm?: { calls: number; tokens_in: number; tokens_out: number };
 };

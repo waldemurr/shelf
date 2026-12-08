@@ -65,8 +65,12 @@ const ru = {
       done: "Готово",
       failed: "Ошибка",
     },
-    sourcesFound: "источников: {{n}}",
+    sourcesFound: "Найдено {{n}}",
+    sourcesBreakdown: "из них новых {{new}} · уже в базе {{existing}}",
     suppliersFound: "поставщиков: {{n}}",
+    allKnown:
+      "Все найденные источники уже в базе — попробуйте другой запрос или регион.",
+    details: "Детали запуска",
     runUnavailable: "Запуск недоступен (нет прав или не существует).",
   },
   ask: {
@@ -164,8 +168,12 @@ const en = {
       done: "Done",
       failed: "Failed",
     },
-    sourcesFound: "sources: {{n}}",
+    sourcesFound: "Found {{n}}",
+    sourcesBreakdown: "{{new}} new · {{existing}} already known",
     suppliersFound: "suppliers: {{n}}",
+    allKnown:
+      "All found sources are already in the database — try a different query or region.",
+    details: "Run details",
     runUnavailable: "Run unavailable (not yours or does not exist).",
   },
   ask: {

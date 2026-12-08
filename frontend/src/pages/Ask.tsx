@@ -3,20 +3,54 @@ import type { FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { apiErrorText, askAgent } from "../api";
+import type { AgentResponse } from "../api";
 import { Spinner } from "../components/Spinner";
 
 type Exchange = { q: string; a: string | null; error?: string };
+
+/** Text shown to the user from the unified agent response (no raw tool JSON). */
+function responseText(res: AgentResponse): string {
+  if (res.action === "propose_discovery") {
+    const r = res.result as { query?: string; region?: string | null };
+    return `${res.rationale}\n\nЗапустить поиск новых поставщиков${r.region ? ` (${r.region})` : ""}? Подтвердите, и я начну.`;
+  }
+  const result = res.result as { answer?: string; count?: number; suppliers?: unknown[] };
+  if (res.action === "start_discovery") {
+    const r = res.result as { run_id?: string; started?: boolean; retry_after_seconds?: number };
+    if (!r.started && r.retry_after_seconds) {
+      return `Поиск уже запускался недавно — повторите через ~${Math.ceil(r.retry_after_seconds / 60)} мин.`;
+    }
+    if (r.run_id) {
+      return `Поиск запущен (run_id ${r.run_id}). Проверить статус можно на странице «Найти новых».`;
+    }
+  }
+  if (res.action === "get_discovery_status") {
+    const r = res.result as { status?: string; sources_new?: number; sources_existing?: number };
+    return `Статус поиска: ${r.status ?? "?"}, новых источников: ${r.sources_new ?? 0}, уже в базе: ${r.sources_existing ?? 0}.`;
+  }
+  if (res.action === "search" && Array.isArray(result.suppliers)) {
+    return result.count
+      ? `Найдено поставщиков в базе: ${result.count}. ${res.rationale}`
+      : `В базе меньше ${result.count || 0} подходящих поставщиков. ${res.rationale}`;
+  }
+  return result.answer || res.rationale || "—";
+}
 
 /** Manager task #4: ask in natural language, get a direct answer. */
 export default function Ask() {
   const { t } = useTranslation();
   const [input, setInput] = useState("");
   const [history, setHistory] = useState<Exchange[]>([]);
+  // Set when the agent proposed a discovery run: the next send confirms it.
+  const [pendingProposal, setPendingProposal] = useState(false);
 
   const mutation = useMutation({
-    mutationFn: (q: string) => askAgent(q),
-    onSuccess: (answer) => {
-      setHistory((h) => h.map((x, i) => (i === h.length - 1 ? { ...x, a: answer } : x)));
+    mutationFn: ({ q, confirm }: { q: string; confirm: boolean }) => askAgent(q, confirm),
+    onSuccess: (res) => {
+      setPendingProposal(res.action === "propose_discovery");
+      setHistory((h) =>
+        h.map((x, i) => (i === h.length - 1 ? { ...x, a: responseText(res) } : x)),
+      );
     },
     onError: (e) => {
       setHistory((h) =>
@@ -33,7 +67,7 @@ export default function Ask() {
     if (!q || mutation.isPending) return;
     setHistory((h) => [...h, { q, a: null }]);
     setInput("");
-    mutation.mutate(q);
+    mutation.mutate({ q, confirm: pendingProposal });
   }
 
   return (

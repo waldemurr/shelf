@@ -6,7 +6,7 @@ import { apiErrorText, fetchDiscoverRun, RUNS_KEY, startDiscover } from "../api"
 import { REGIONS } from "../catalog";
 import { Spinner } from "../components/Spinner";
 import { StatusBadge } from "../components/badges";
-import type { DiscoverRun } from "../types";
+import type { DiscoverRun, DiscoverStats } from "../types";
 
 type RunEntry = { run_id: string; query: string; region: string | null; startedAt: string };
 
@@ -47,11 +47,45 @@ function RunRow({ entry }: { entry: RunEntry }) {
           <StatusBadge status={data.status} />
           <div className="text-xs text-slate-500">
             {t("discover.sourcesFound", { n: data.sources_found })} ·{" "}
-            {t("discover.suppliersFound", { n: data.suppliers_found })}
+            {t("discover.sourcesBreakdown", {
+              new: data.sources_new ?? 0,
+              existing: data.sources_existing ?? 0,
+            })}{" "}
+            · {t("discover.suppliersFound", { n: data.suppliers_found })}
           </div>
+          {data.status === "done" &&
+            data.sources_new === 0 &&
+            (data.sources_existing ?? 0) > 0 && (
+              <div className="w-full text-xs text-slate-500" role="status">
+                {t("discover.allKnown")}
+              </div>
+            )}
+          {data.status === "done" && data.stats && <RunDetails stats={data.stats} />}
         </>
       ) : (
         <Spinner className="h-3.5 w-3.5" />
+      )}
+    </div>
+  );
+}
+
+/** Collapsible engineering-focused per-run metrics (discovery_runs.stats). */
+function RunDetails({ stats }: { stats: DiscoverStats }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="w-full">
+      <button
+        type="button"
+        className="text-xs text-slate-400 underline hover:text-slate-600"
+        onClick={() => setOpen((v) => !v)}
+      >
+        {t("discover.details")}
+      </button>
+      {open && (
+        <pre className="mt-1 overflow-x-auto rounded bg-slate-50 p-2 text-[11px] text-slate-600">
+          {JSON.stringify(stats, null, 2)}
+        </pre>
       )}
     </div>
   );

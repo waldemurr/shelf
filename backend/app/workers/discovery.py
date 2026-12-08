@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 import re
+import time
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -15,11 +17,46 @@ from app.fetchers.camoufox import CamoufoxFetcher
 from app.fetchers.http import HttpFetcher
 from app.queue.redis_arq import queue
 from app.queue.topics import CRAWL_REQUESTS
+from app.ai.client import start_usage_tracking, stop_usage_tracking
 from app.workers.pipeline import register_discovered_source
 
 logger = logging.getLogger(__name__)
 _http = HttpFetcher()
 _camoufox = CamoufoxFetcher()
+
+
+def new_run_state(query: str, region: str | None) -> dict:
+    """Mutable per-run counters; becomes the run's `stats` JSONB at the end."""
+    return {
+        "query": query,
+        "region": region,
+        "sources_found": 0,   # total registered (new + existing) this run
+        "sources_new": 0,
+        "sources_existing": 0,
+        "rejected": 0,
+        "reasons": [],        # human-readable samples for query reformulation
+        "queries_tried": [],
+        "urls_fetched": 0,
+        "camoufox_fallbacks": 0,
+        "junk_prefiltered": 0,
+        "rejection_reasons": Counter(),
+        "seed_sites_proposed": 0,
+        "seed_sites_verified": 0,
+        "suppliers_partial": 0,
+        "suppliers_full": 0,
+        "second_hop_triggered": 0,
+        "second_hop_success": 0,
+    }
+
+
+def finalize_stats(state: dict, started_ms: float, llm_usage: dict | None) -> dict:
+    """Compact JSON-serializable stats blob for discovery_runs.stats."""
+    stats = {k: v for k, v in state.items() if k not in {"query", "region", "reasons"}}
+    stats["rejection_reasons"] = dict(state["rejection_reasons"].most_common(10))
+    stats["duration_ms"] = int((time.monotonic() - started_ms) * 1000)
+    if llm_usage is not None:
+        stats["llm"] = llm_usage
+    return stats
 
 _UA = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -175,7 +212,7 @@ async def _candidate_urls(query: str, region: str | None) -> list[str]:
     return urls
 
 
-async def _fetch_page(url: str, run_id: str):
+async def _fetch_page(url: str, run_id: str, state: dict | None = None):
     """Fetch a candidate page; fall back to the stealth browser when the site
     blocks or short-changes plain httpx (403/challenge pages, JS-only content)."""
     doc = None
@@ -186,6 +223,8 @@ async def _fetch_page(url: str, run_id: str):
     if doc is not None and doc.status == 200 and len(doc.html) >= 1000:
         return doc
     if settings.ENABLE_CAMOUFOX:
+        if state is not None:
+            state["camoufox_fallbacks"] += 1
         reason = f"status={doc.status}" if doc is not None else "transport error"
         logger.info(
             "discovery[%s]: stage=fetch falling back to camoufox url=%s reason=%s",
@@ -230,19 +269,24 @@ async def _process_candidates(db, run_id: str, urls: list[str], seen: set[str],
         junk = is_junk_url(u)
         if junk:
             state["rejected"] += 1
+            state["junk_prefiltered"] += 1
             state["reasons"].append(f"{u}: {junk}")
+            state["rejection_reasons"][junk.split(":")[0]] += 1
             logger.info("discovery[%s]: stage=prefilter rejected url=%s reason=%s", run_id, u, junk)
             continue
+        state["urls_fetched"] += 1
         try:
-            page = await _fetch_page(u, run_id)
+            page = await _fetch_page(u, run_id, state)
         except Exception as e:
             logger.info("discovery[%s]: stage=fetch failed url=%s err=%s", run_id, u, e)
             state["rejected"] += 1
             state["reasons"].append(f"fetch failed: {u}")
+            state["rejection_reasons"]["fetch failed"] += 1
             continue
         if page is None:
             state["rejected"] += 1
             state["reasons"].append(f"fetch failed: {u}")
+            state["rejection_reasons"]["fetch failed"] += 1
             continue
         try:
             result = await llm.chat_json(
@@ -262,6 +306,7 @@ async def _process_candidates(db, run_id: str, urls: list[str], seen: set[str],
             )
             state["rejected"] += 1
             state["reasons"].append(f"unparseable LLM output: {u}")
+            state["rejection_reasons"]["unparseable LLM output"] += 1
             continue
         verdict = result.data
         if not verdict.get("is_supplier_page"):
@@ -272,16 +317,24 @@ async def _process_candidates(db, run_id: str, urls: list[str], seen: set[str],
             )
             state["rejected"] += 1
             state["reasons"].append(f"{u}: {reason}")
+            state["rejection_reasons"]["classifier rejected"] += 1
             continue
         src = await register_discovered_source(db, base_url=u, discovered_from=state["query"])
         if src:
             state["sources_found"] += 1
-            logger.info("discovery[%s]: stage=register accepted url=%s source_id=%s (%d/%d)",
+            state["sources_new"] += 1
+            logger.info("discovery[%s]: stage=register accepted new url=%s source_id=%s (%d/%d)",
                         run_id, u, src.id, state["sources_found"], settings.DISCOVER_TARGET_SOURCES)
-            await queue.enqueue(CRAWL_REQUESTS, {"url": u, "source_id": str(src.id)})
+            await queue.enqueue(CRAWL_REQUESTS, {
+                "url": u, "source_id": str(src.id), "run_id": run_id,
+            })
             logger.info("discovery[%s]: stage=enqueue crawl url=%s", run_id, u)
         else:
-            logger.info("discovery[%s]: stage=register duplicate url=%s", run_id, u)
+            # URL already registered as a source by a previous run: not a bug,
+            # and the UI must say "already known" instead of a silent 0/0.
+            state["sources_found"] += 1
+            state["sources_existing"] += 1
+            logger.info("discovery[%s]: stage=register existing url=%s", run_id, u)
 
 
 SEED_SITES_SYSTEM = """You suggest real, currently operating food-supplier company websites
@@ -319,15 +372,21 @@ async def try_seed_sites(db, run_id: str, state: dict, seen: set[str]) -> None:
     domains = await generate_seed_sites(
         state["region"], settings.DISCOVER_QUERIES_PER_ROUND * 2,
     )
+    state["seed_sites_proposed"] += len(domains)
     urls = [f"https://{d}" for d in domains]
+    verified_before = state["sources_found"]
     logger.info("discovery[%s]: stage=seed-sites verifying %d domains", run_id, len(urls))
     await _process_candidates(db, run_id, urls, seen, state)
+    state["seed_sites_verified"] += state["sources_found"] - verified_before
 
 
 async def run_discovery(run_id: str):
+    started_ms = time.monotonic()
+    usage = start_usage_tracking()
     async with SessionLocal() as db:
         run = await db.get(DiscoveryRun, run_id)
         if not run:
+            stop_usage_tracking()
             return
         model = settings.LLM_MODEL_CLASSIFIER or settings.LLM_MODEL
         logger.info(
@@ -340,12 +399,11 @@ async def run_discovery(run_id: str):
         await db.commit()
 
         seen: set[str] = set()
-        state: dict = {
-            "sources_found": 0, "rejected": 0, "reasons": [], "query": run.query,
-            "region": run.region,
-        }
+        state = new_run_state(run.query, run.region)
         queries = [run.query]
+        rounds_done = 0
         for round_no in range(1, settings.DISCOVER_MAX_ROUNDS + 1):
+            rounds_done = round_no
             round_rejected_before = state["rejected"]
             round_sources_before = state["sources_found"]
             for qi, q in enumerate(queries, 1):
@@ -361,6 +419,7 @@ async def run_discovery(run_id: str):
                 await _process_candidates(db, run_id, urls, seen, state)
                 if state["sources_found"] >= settings.DISCOVER_TARGET_SOURCES:
                     break
+            state["queries_tried"].extend(queries)
 
             logger.info(
                 "discovery[%s]: round=%d done accepted=%d rejected=%d total_sources=%d/%d",
@@ -392,11 +451,18 @@ async def run_discovery(run_id: str):
             )
         else:
             logger.info(
-                "discovery[%s]: stage=summary sources_found=%d candidates=%d rejected=%d",
-                run_id, state["sources_found"], len(seen), state["rejected"],
+                "discovery[%s]: stage=summary sources_found=%d new=%d existing=%d "
+                "candidates=%d rejected=%d",
+                run_id, state["sources_found"], state["sources_new"],
+                state["sources_existing"], len(seen), state["rejected"],
             )
 
         run.sources_found = state["sources_found"]
+        run.sources_new = state["sources_new"]
+        run.sources_existing = state["sources_existing"]
+        run.stats = finalize_stats(state, started_ms, stop_usage_tracking())
+        run.stats["rounds"] = rounds_done
         run.status = "done"
         run.finished_at = datetime.now(UTC)
         await db.commit()
+        logger.info("discovery[%s]: stats=%s", run_id, run.stats)

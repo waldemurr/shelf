@@ -1,4 +1,5 @@
 from __future__ import annotations
+import json
 import logging
 from sqlalchemy import select
 from app.db.session import SessionLocal
@@ -8,7 +9,8 @@ from app.fetchers.camoufox import CamoufoxFetcher
 from app.core.config import settings
 from app.ai.client import llm
 from app.ai.prompts import EXTRACT_SYSTEM, EXTRACT_SCHEMA
-from app.workers.pipeline import upsert_supplier_from_extraction, register_discovered_source
+from app.workers.pipeline import (upsert_supplier_from_extraction, register_discovered_source,
+                                  record_enrich_stats, supplier_field_count)
 
 logger = logging.getLogger(__name__)
 
@@ -27,35 +29,128 @@ async def job_crawl(ctx, payload: dict):
         db.add(CrawlJob(source_id=payload.get("source_id"), status="done",
                         payload={"url": url, "status": doc.status}, attempts=1))
         await db.commit()
-    # chain: hand off to extraction
+    # chain: hand off to extraction (run_id carried so enrich can update run stats)
     from app.queue.redis_arq import queue
     from app.queue.topics import SUPPLIER_ENRICH
-    await queue.enqueue(SUPPLIER_ENRICH, {"url": url, "html": doc.html[:200_000]})
+    await queue.enqueue(SUPPLIER_ENRICH, {
+        "url": url, "html": doc.html[:200_000], "run_id": payload.get("run_id"),
+        "source_id": payload.get("source_id"),
+    })
 
 async def job_crawl_result(ctx, payload: dict):
     return {"ok": True}
 
-async def job_enrich(ctx, payload: dict):
-    url = payload["url"]
-    html = payload["html"]
-    model = settings.LLM_MODEL_EXTRACTION or settings.LLM_MODEL
-    logger.info("enrich: stage=extract url=%s provider=%s model=%s html_chars=%d",
-                url, settings.LLM_BASE_URL, model, len(html))
+
+SECOND_HOP_MERGE_FIELDS = ["description", "region", "city", "website", "moq_text",
+                           "delivery_terms", "price_value", "price_currency", "price_unit"]
+
+def _merge_extraction(first: dict, second: dict) -> dict:
+    """Non-destructive merge: first-hop values win when present (they came from
+    the page the user would see); second hop fills gaps, unions lists."""
+    merged = dict(first)
+    for k in SECOND_HOP_MERGE_FIELDS:
+        if not merged.get(k) and second.get(k):
+            merged[k] = second.get(k)
+    for k in ("contacts", "categories", "certificates"):
+        a = merged.get(k) or []
+        b = second.get(k) or []
+        if isinstance(a, list) and isinstance(b, list):
+            seen = {json.dumps(x, sort_keys=True, ensure_ascii=False) for x in a}
+            merged[k] = a + [x for x in b
+                             if json.dumps(x, sort_keys=True, ensure_ascii=False) not in seen]
+    # a partial homepage completed by a deeper page is no longer partial
+    if merged.get("partial") and second.get("partial") is False:
+        merged["partial"] = False
+    return merged
+
+
+def _second_hop_paths() -> list[str]:
+    return [p.strip() for p in settings.ENRICH_SECOND_HOP_PATHS.split(",") if p.strip()]
+
+
+async def _second_hop_url(base_url: str) -> str | None:
+    """First existing standard contact path on the same domain (HEAD-checked)."""
+    from urllib.parse import urlsplit
+    parts = urlsplit(base_url)
+    root = f"{parts.scheme or 'https'}://{parts.netloc}"
+    for path in _second_hop_paths():
+        url = root + path
+        try:
+            resp = await _http._client.head(url)  # type: ignore[attr-defined]
+        except Exception:
+            continue
+        if resp.status_code == 200:
+            return url
+    return None
+
+
+async def _extract(url: str, html: str) -> dict | None:
+    """One LLM extraction call; None when the output is unusable."""
     user_prompt = f"URL: {url}\n\nExtract per schema:\n{EXTRACT_SCHEMA}\n\nPAGE TEXT:\n{html[:12000]}"
     result = await llm.chat_json("extraction", EXTRACT_SYSTEM, user_prompt, schema=EXTRACT_SCHEMA)
     if not result.ok:
         logger.error("enrich: extraction unusable url=%s mode=%s err=%s", url, result.mode, result.error)
+        return None
+    return result.data
+
+
+async def job_enrich(ctx, payload: dict):
+    url = payload["url"]
+    html = payload.get("html", "")
+    run_id = payload.get("run_id")
+    stats_delta: dict = {}
+    model = settings.LLM_MODEL_EXTRACTION or settings.LLM_MODEL
+    logger.info("enrich: stage=extract url=%s provider=%s model=%s html_chars=%d",
+                url, settings.LLM_BASE_URL, model, len(html))
+
+    data = await _extract(url, html)
+    if data is None:
         return {"ok": False}
-    data = result.data
     if not data.get("is_supplier_page", True):
         logger.info("enrich: not a supplier page url=%s confidence=%s",
                     url, data.get("confidence"))
         return {"ok": False}
+
+    # Homepage-only pages usually lack contacts/region: crawl one standard
+    # contact path on the same domain and merge. At most one second hop —
+    # the merged result is never re-enriched.
+    fields = supplier_field_count(data)
+    second_hop = None
+    if settings.ENRICH_SECOND_HOP and fields < settings.ENRICH_MIN_FIELDS:
+        second_hop = await _second_hop_url(url)
+        if second_hop:
+            stats_delta["second_hop_triggered"] = 1
+            logger.info("enrich: stage=second_hop url=%s fields=%d target=%s",
+                        url, fields, second_hop)
+            try:
+                doc = await _http.fetch(second_hop)
+                if doc.status == 200:
+                    more = await _extract(second_hop, doc.html)
+                    if more and more.get("is_supplier_page", True):
+                        data = _merge_extraction(data, more)
+                        stats_delta["second_hop_success"] = 1
+            except Exception as e:
+                logger.warning("enrich: second_hop failed url=%s err=%s", second_hop, e)
+
+    meta: dict = {"partial": bool(data.get("partial"))}
+    if second_hop:
+        meta["second_hop_url"] = second_hop
     async with SessionLocal() as db:
-        await upsert_supplier_from_extraction(db, data, source_url=url)
+        await upsert_supplier_from_extraction(db, data, source_url=url, meta=meta)
         await db.commit()
-    logger.info("enrich: upserted supplier name=%r url=%s fields=%d",
-                data.get("name"), url, sum(1 for v in data.values() if v))
+
+    final_partial = bool(data.get("partial"))
+    stats_delta["suppliers_partial" if final_partial else "suppliers_full"] = 1
+    logger.info(
+        "enrich source_id=%s stage=done fields=%d ok=true second_hop=%s final_partial=%s "
+        "name=%r url=%s",
+        payload.get("source_id"), supplier_field_count(data),
+        bool(second_hop), final_partial, data.get("name"), url,
+    )
+    try:
+        await record_enrich_stats(run_id, stats_delta)
+    except Exception as e:
+        logger.warning("enrich: stats update failed run_id=%s err=%s", run_id, e)
     return {"ok": True}
 
 async def job_discover(ctx, payload: dict):
