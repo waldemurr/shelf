@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.ai.client import llm, validate_llm_config
-from app.api.routers import account, admin, agent, auth, discover, feed, suppliers
+from app.api.routers import account, admin, agent, auth, discover, feed, offers, suppliers
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -37,6 +37,7 @@ app.include_router(discover.router)
 app.include_router(agent.router)
 app.include_router(account.router)
 app.include_router(admin.router)
+app.include_router(offers.router)
 
 
 @app.get("/healthz")

@@ -3,8 +3,10 @@ import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { fetchSupplier } from "../api";
+import { useAuth } from "../auth";
 import { Spinner } from "../components/Spinner";
 import { CompletenessBadge } from "../components/badges";
+import OffersPanel from "../components/OffersPanel";
 import { asText, formatPlace, formatPrice } from "../format";
 import type { SupplierContact } from "../types";
 
@@ -72,6 +74,7 @@ function ContactSections({ contacts }: { contacts: SupplierContact[] }) {
 export default function SupplierDetail() {
   const { id } = useParams();
   const { t, i18n } = useTranslation();
+  const { user } = useAuth();
   const [locTab, setLocTab] = useState<string | null>(null); // selected location id
 
   const { data, isPending, isError, isSuccess } = useQuery({
@@ -257,6 +260,15 @@ export default function SupplierDetail() {
             <p className="mt-2 whitespace-pre-line text-sm text-slate-700">
               {s.delivery_terms ?? "—"}
             </p>
+          </div>
+
+          <div>
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">
+              {t("offers.title")}
+            </h2>
+            <div className="mt-2">
+              <OffersPanel supplierId={s.id} isManager={user?.role === "manager"} />
+            </div>
           </div>
         </div>
       </div>

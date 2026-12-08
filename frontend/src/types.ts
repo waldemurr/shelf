@@ -64,6 +64,64 @@ export type Me = {
   id: string;
   email: string;
   locale: string;
+  role?: string; // buyer | manager
+};
+
+export type PriceTier = {
+  min?: number | null;
+  max?: number | null;
+  price: number;
+  currency?: string | null;
+  unit?: string | null;
+};
+
+export type Offer = {
+  id: string;
+  supplier_id: string;
+  location_id: string | null;
+  category_id: string | null;
+  price_tiers: PriceTier[] | null;
+  moq_min: number | null;
+  moq_max: number | null;
+  moq_unit: string | null;
+  capacity_value: number | null;
+  capacity_period: string | null;
+  valid_from: string | null;
+  valid_until: string | null;
+  source: string;
+  recorded_at: string | null;
+  recorded_by: string | null;
+  confidence: number | null;
+  notes: string | null;
+  freshness: "green" | "yellow" | "red";
+  history: string;
+  last_history_id?: string;
+};
+
+export type OfferHistoryEntry = {
+  id: string;
+  action: "create" | "update" | "revert";
+  changed_by: string | null;
+  changed_at: string | null;
+  reverted_from: string | null;
+  snapshot_before: Record<string, unknown> | null;
+  snapshot_after: Record<string, unknown> | null;
+};
+
+export type OfferInput = {
+  location_id?: string | null;
+  category_id?: string | null;
+  price_tiers?: PriceTier[] | null;
+  moq_min?: number | null;
+  moq_max?: number | null;
+  moq_unit?: string | null;
+  capacity_value?: number | null;
+  capacity_period?: string | null;
+  valid_from?: string | null;
+  valid_until?: string | null;
+  source?: string;
+  confidence?: number | null;
+  notes?: string | null;
 };
 
 export type DiscoverStatus = "pending" | "running" | "done" | "failed";

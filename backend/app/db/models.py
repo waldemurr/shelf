@@ -3,7 +3,18 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Identity,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -185,6 +196,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     locale: Mapped[str] = mapped_column(String(8), default="ru")
+    role: Mapped[str] = mapped_column(String(16), default="buyer")  # buyer | manager
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -216,3 +228,62 @@ class SearchEvent(Base):
     filters: Mapped[dict | None] = mapped_column(JSONB)
     result_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SupplierOffer(Base):
+    """R3: a manual offer recorded by a manager — prices by volume, capacity,
+    freshness. One supplier card per location; location_id NULL = card-level."""
+
+    __tablename__ = "supplier_offers"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("suppliers.id"), index=True
+    )
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("supplier_locations.id")
+    )
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("categories.id")
+    )
+    # [{min, max, price, currency, unit}] — price by volume
+    price_tiers: Mapped[list | None] = mapped_column(JSONB)
+    moq_min: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    moq_max: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    moq_unit: Mapped[str | None] = mapped_column(String(64))
+    capacity_value: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    capacity_period: Mapped[str | None] = mapped_column(String(32))  # день|месяц|год
+    valid_from: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source: Mapped[str] = mapped_column(String(16), default="manual_call")
+    # manual_call | site | extraction
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    recorded_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    confidence: Mapped[float | None] = mapped_column(Numeric(3, 2))
+    notes: Mapped[str | None] = mapped_column(Text)
+    meta: Mapped[dict | None] = mapped_column(JSONB)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class SupplierOfferHistory(Base):
+    """R3: append-only audit trail. Every write inserts one row with full
+    before/after snapshots; revert = a NEW row restoring the prior snapshot."""
+
+    __tablename__ = "supplier_offer_history"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    # monotonic write order: changed_at ties within one transaction are common
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(), unique=True)
+    offer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("supplier_offers.id"), index=True
+    )
+    snapshot_before: Mapped[dict | None] = mapped_column(JSONB)
+    snapshot_after: Mapped[dict | None] = mapped_column(JSONB)
+    action: Mapped[str] = mapped_column(String(16))  # create | update | revert
+    reverted_from_history_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    changed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

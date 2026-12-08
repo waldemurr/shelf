@@ -47,6 +47,7 @@ def new_run_state(query: str, region: str | None) -> dict:
         "unmapped_categories": {},  # R2: string -> count, merged by enrich
         "contacts_with_role": 0,  # R7: filled by enrich via record_enrich_stats
         "suppliers_with_multiple_locations": 0,  # R1: filled by enrich
+        "offers_manual": 0,  # R3: offers are API-created; logged here for the series
         "second_hop_triggered": 0,
         "second_hop_success": 0,
     }

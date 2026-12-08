@@ -27,8 +27,8 @@ def verify_password(plain: str, hashed: str) -> bool:
     return pwd_context.verify(plain, hashed)
 
 
-def create_access_token(user_id: uuid.UUID) -> str:
-    payload: dict[str, Any] = {"sub": str(user_id)}
+def create_access_token(user_id: uuid.UUID, role: str = "buyer") -> str:
+    payload: dict[str, Any] = {"sub": str(user_id), "role": role}
     return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
 
 
@@ -78,3 +78,16 @@ async def get_current_user_optional(
     except HTTPException:
         return None
     return (await db.execute(select(User).where(User.id == user_id))).scalars().first()
+
+
+async def require_manager(
+    user: User = Depends(get_current_user),
+) -> User:
+    """R3: only managers create/edit/revert offers. The role lives on the user
+    row (the JWT claim is informational — the DB is the source of truth)."""
+    if user.role != "manager":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="manager role required",
+        )
+    return user

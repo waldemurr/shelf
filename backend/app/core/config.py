@@ -71,11 +71,18 @@ class Settings(BaseSettings):
         "/contacts,/contact,/about,/o-kompanii,/catalog,/produkty,/kontakty"
     )
 
-    # ---- Agent ----
-    # (query, region) -> filters cache, so repeated asks skip the extraction call.
-    AGENT_FILTERS_CACHE_TTL_SECONDS: int = 3600
-    # start_discovery cooldown per user (Redis SETNX): max one run per window.
-    AGENT_DISCOVER_COOLDOWN_SECONDS: int = 600
+    # ---- Offers (R3) ----
+    # Freshness traffic lights computed server-side from recorded_at/valid_until.
+    OFFER_FRESHNESS_DAYS_WARN: int = 30
+    OFFER_FRESHNESS_DAYS_STALE: int = 90
+
+    # ---- Crawl plan (R6A): sitemap/pagination, per-domain politeness ----
+    CRAWL_DOMAIN_CONCURRENCY: int = 4
+    CRAWL_MAX_PAGES_PER_DOMAIN: int = 10
+    CRAWL_PAGE_BUDGET: int = 50
+    CRAWL_PAGE_TIMEOUT_SECONDS: int = 20
+    CRAWL_DOMAIN_JITTER_MS: int = 200
+    EXTRACTION_BATCH_SIZE: int = 5
 
     QUEUE_BACKEND: str = "redis_arq"
     QUEUE_LAG_PAUSE_THRESHOLD: int = 1000

@@ -28,7 +28,12 @@ async def register(body: RegisterIn, db: AsyncSession = Depends(get_db)) -> dict
     db.add(user)
     await db.commit()
     await db.refresh(user)
-    return {"id": str(user.id), "email": user.email, "access_token": create_access_token(user.id)}
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "role": user.role,
+        "access_token": create_access_token(user.id, user.role),
+    }
 
 
 @router.post("/login")
@@ -39,4 +44,4 @@ async def login(
     user = (await db.execute(select(User).where(User.email == form.username))).scalars().first()
     if not user or not verify_password(form.password, user.password_hash):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
-    return {"access_token": create_access_token(user.id), "token_type": "bearer"}
+    return {"access_token": create_access_token(user.id, user.role), "token_type": "bearer"}

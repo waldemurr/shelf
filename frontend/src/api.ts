@@ -1,5 +1,14 @@
 import axios from "axios";
-import type { DiscoverRun, Me, Paged, SupplierCard, SupplierDetail } from "./types";
+import type {
+  DiscoverRun,
+  Me,
+  Offer,
+  OfferHistoryEntry,
+  OfferInput,
+  Paged,
+  SupplierCard,
+  SupplierDetail,
+} from "./types";
 
 export const TOKEN_KEY = "shelfsense.token";
 export const RUNS_KEY = "shelfsense.runs";
@@ -144,4 +153,33 @@ export async function askAgent(query: string, confirmDiscovery = false): Promise
     confirm_discovery: confirmDiscovery,
   });
   return data;
+}
+
+// --- offers (R3) ---
+
+export async function fetchOffers(supplierId: string): Promise<Offer[]> {
+  const { data } = await api.get<Paged<Offer>>(`/suppliers/${supplierId}/offers`);
+  return data.items;
+}
+
+export async function createOffer(supplierId: string, body: OfferInput): Promise<Offer> {
+  const { data } = await api.post<Offer>(`/suppliers/${supplierId}/offers`, body);
+  return data;
+}
+
+export async function updateOffer(supplierId: string, offerId: string, body: OfferInput): Promise<Offer> {
+  const { data } = await api.patch<Offer>(`/suppliers/${supplierId}/offers/${offerId}`, body);
+  return data;
+}
+
+export async function revertOffer(supplierId: string, offerId: string): Promise<Offer> {
+  const { data } = await api.post<Offer>(`/suppliers/${supplierId}/offers/${offerId}/revert`);
+  return data;
+}
+
+export async function fetchOfferHistory(supplierId: string, offerId: string): Promise<OfferHistoryEntry[]> {
+  const { data } = await api.get<Paged<OfferHistoryEntry>>(
+    `/suppliers/${supplierId}/offers/${offerId}/history`,
+  );
+  return data.items;
 }
