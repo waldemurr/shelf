@@ -50,6 +50,13 @@ def new_run_state(query: str, region: str | None) -> dict:
         "crawl_batches": 0,
         "crawl_batch_fallbacks": 0,
         "crawl_extractions": 0,
+        # R6B subagent crawler (merged in by record_enrich_stats; all zero
+        # unless ENABLE_SUBAGENT_CRAWL is on)
+        "subagent_iterations": 0,
+        "subagent_pages_fetched": 0,
+        "subagent_browser_renders": 0,
+        "subagent_planner_calls": 0,
+        "subagent_planner_fallbacks": 0,
         "suppliers_multi_category": 0,  # R2: filled by enrich via record_enrich_stats
         "unmapped_categories": {},  # R2: string -> count, merged by enrich
         "contacts_with_role": 0,  # R7: filled by enrich via record_enrich_stats

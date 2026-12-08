@@ -246,8 +246,23 @@ findings:
     tokens each). Regression test: backend/tests/test_llm_matrix.py::test_extraction_schemas_have_array_caps'
   status: fix-proposed
   fix_commit: 297cf04
-  test: 'backend/tests/test_llm_matrix.py::test_extraction_schemas_have_array_caps'
+  test: backend/tests/test_llm_matrix.py::test_extraction_schemas_have_array_caps
   found_by: qwen4-matrix-20261208
+  found_at: 2026-12-08
+
+- id: Q-013
+  module: backend/app/queue/redis_arq.py
+  severity: high
+  kind: bug
+  title: new topic registered in ALL_TOPICS but missing from TOPIC_TO_JOB crashes every crawl 
+    (KeyError, arq never retries)
+  evidence: 'R6B live run d3fb1143 («кондитерские изделия оптом»/BY, ENABLE_SUBAGENT_CRAWL=true): every
+    job_crawl died with "KeyError: ''crawl.subagent''" at app/queue/redis_arq.py:38 (TOPIC_TO_JOB lookup
+    in enqueue) — 7 crawled sources produced no enrich chain; arq does not retry failed jobs, so the crawls
+    were silently lost. Failing check: TOPIC_TO_JOB lacks the "crawl.subagent" entry added to topics.ALL_TOPICS.
+    Regression test: backend/tests/test_subagent_crawl.py::test_every_topic_has_an_arq_job_mapping'
+  status: open
+  found_by: r6b-live-20261208
   found_at: 2026-12-08
 
 hypotheses:

@@ -50,8 +50,30 @@ async def job_crawl(ctx, payload: dict):
     # batch extraction with per-page fallback). Deep-page extractions are
     # upserted by the plan itself and their stats merge into the run; the
     # entry page keeps its normal enrich chain below (second-hop logic).
+    # R6B: when ENABLE_SUBAGENT_CRAWL is on, the deep crawl is handed to an
+    # ISOLATED arq job whose LLM planner picks pages iteratively — this job
+    # stays responsive and the subagent has its own budgets.
     run_id = payload.get("run_id")
-    if run_id and doc.status == 200 and len(doc.html) >= 1000:
+    if (
+        run_id
+        and settings.ENABLE_SUBAGENT_CRAWL
+        and doc.status == 200
+        and len(doc.html) >= 1000
+    ):
+        from app.queue.redis_arq import queue as _q
+        from app.queue.topics import SUBAGENT_CRAWL
+
+        await _q.enqueue(
+            SUBAGENT_CRAWL,
+            {
+                "url": url,
+                "html": doc.html[:200_000],
+                "run_id": run_id,
+                "source_id": payload.get("source_id"),
+                "category_hints": payload.get("category_hints") or [],
+            },
+        )
+    elif run_id and doc.status == 200 and len(doc.html) >= 1000:
         from app.workers.crawl_plan import run_crawl_plan
         # R4: user-owned runs extract on the user's key here too; an exhausted
         # budget skips the auxiliary plan (the enrich job below fails the run
@@ -125,6 +147,68 @@ async def job_crawl(ctx, payload: dict):
 
 async def job_crawl_result(ctx, payload: dict):
     return {"ok": True}
+
+
+async def job_subagent_crawl(ctx, payload: dict):
+    """R6B: isolated planner-driven crawl for one supplier domain (see
+    app/workers/subagent.py). Runs in its own arq job with its own budgets
+    so a pathological site cannot stall the enrich queue. Same stats/upsert
+    contract as the R6A plan; user-owned runs spend the user's BYO key, and
+    an exhausted budget skips the subagent loudly."""
+    url = payload["url"]
+    run_id = payload.get("run_id")
+    client = llm
+    try:
+        from app.ai.resolver import resolve_client
+        from app.db.models import DiscoveryRun
+
+        async with SessionLocal() as rdb:
+            run = await rdb.get(DiscoveryRun, run_id)
+            run_user = run.user_id if run else None
+        async with SessionLocal() as rdb:
+            client, _cfg = await resolve_client(rdb, run_user, task="extraction")
+    except BYOBudgetExceeded:
+        logger.error("subagent: BYO budget exceeded; skipping url=%s", url)
+        return {"ok": False, "error": "byo_budget_exceeded"}
+    except Exception as e:
+        logger.warning("subagent: BYO client resolution failed (%s); system key", e)
+        client = llm
+
+    start_usage_tracking()
+    try:
+        from app.workers.subagent import run_subagent_crawl
+
+        stats = await run_subagent_crawl(
+            url,
+            payload.get("html", ""),
+            run_id=run_id,
+            hints=payload.get("category_hints") or [],
+            client=client,
+        )
+    except Exception:
+        stop_usage_tracking()
+        raise
+    usage = stop_usage_tracking()
+    if stats and run_id:
+        try:
+            await record_enrich_stats(run_id, stats)
+        except Exception as e:
+            logger.warning("subagent: stats merge failed run_id=%s err=%s", run_id, e)
+    if usage and usage.get("calls") and run_id:
+        try:
+            await record_enrich_stats(run_id, {
+                "malformed_json": usage.get("malformed_json", 0),
+                "llm_crawl": {
+                    "calls": usage["calls"],
+                    "tokens_in": usage["tokens_in"],
+                    "tokens_out": usage["tokens_out"],
+                    "errors": usage["errors"],
+                    "malformed_json": usage.get("malformed_json", 0),
+                },
+            })
+        except Exception as e:
+            logger.warning("subagent: usage merge failed run_id=%s err=%s", run_id, e)
+    return {"ok": True, "stats": stats}
 
 
 SECOND_HOP_MERGE_FIELDS = [

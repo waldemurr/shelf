@@ -308,6 +308,20 @@ Quality counters `malformed_json` / `tool_call_schema_failures` now land in
 `discovery_runs.stats`. Verified live: a discovery run with 8/8 batch calls
 parsed, `malformed_json=0` everywhere, zero per-page fallbacks.
 
+### Subagent crawler (R6B, experimental)
+
+Beyond the R6A heuristic crawl plan, an optional **subagent crawler** works a
+supplier domain with an LLM planner loop: each iteration the planner sees URL
+slugs of unseen candidate pages plus one-line digests of what it already
+fetched, and picks the next pages worth fetching (contacts, catalog, prices);
+pages yielding too little text are re-rendered through Camoufox. It runs in
+its own arq job with its own budgets (`SUBAGENT_MAX_ITERATIONS`,
+`SUBAGENT_PAGE_BUDGET`, wall clock) so a pathological site cannot stall
+enrichment. Off by default — R6A stays the production path until the
+benchmark in [docs/tickets/r6b-subagent-crawler.md](docs/tickets/r6b-subagent-crawler.md)
+passes; flip `ENABLE_SUBAGENT_CRAWL=true` to trial it (`subagent_*` keys
+appear in run stats).
+
 ### Agent consent flow
 
 1. The agent prefers `search_suppliers`. If results < `DISCOVER_MIN_RESULTS`, it

@@ -10,6 +10,7 @@ from app.workers.tasks import (
     job_crawl_result,
     job_discover,
     job_dlq,
+    job_subagent_crawl,
     job_enrich,
     job_index,
 )
@@ -25,7 +26,15 @@ logging.basicConfig(
 
 class WorkerSettings:
     redis_settings = RedisSettings.from_dsn(settings.REDIS_URL)
-    functions = [job_crawl, job_crawl_result, job_enrich, job_discover, job_index, job_dlq]
+    functions = [
+    job_crawl,
+    job_crawl_result,
+    job_subagent_crawl,
+    job_enrich,
+    job_discover,
+    job_index,
+    job_dlq,
+]
     max_jobs = settings.CRAWL_MAX_CONCURRENCY
     # Multi-round discovery (search + classify per candidate + LLM seed sites) is
     # long-running; a 120s timeout silently cancels it mid-run.

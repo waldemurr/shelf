@@ -452,6 +452,12 @@ ENRICH_STAT_KEYS = (
     "crawl_batches",
     "crawl_batch_fallbacks",
     "crawl_extractions",
+    # R6B subagent crawler (merged from the isolated crawl jobs)
+    "subagent_iterations",
+    "subagent_pages_fetched",
+    "subagent_browser_renders",
+    "subagent_planner_calls",
+    "subagent_planner_fallbacks",
 )
 
 

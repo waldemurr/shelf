@@ -180,12 +180,16 @@ sources with zero FK violations (previously the first source died ~100 % of
 the time when arq picked the job up within ~10 ms); its discovery-chain enrich
 stats (`suppliers_full/partial`) merged for the first time.
 
-## R6B — subagent crawler (recorded, NOT implemented)
+## R6B — subagent crawler
 
-Ticket: `docs/tickets/r6b-subagent-crawler.md` — per-domain subagent with an
-iterative LLM planner, browser fallback, isolated budgets, same extraction/
-stats contract, BYO-cost guard. Acceptance sketch + open questions included.
-Deliberately not implemented in this round.
+Ticket: `docs/tickets/r6b-subagent-crawler.md`. **Implemented after the v2
+round closed** (2026-12-08): `backend/app/workers/subagent.py` + isolated arq
+job `job_subagent_crawl`, feature-flag `ENABLE_SUBAGENT_CRAWL` (default off —
+R6A stays the production path until the ticket's benchmark passes). Live
+verified on run 1284bc07 (7 domains: 18 planner iterations, 87 pages, 12
+Camoufox renders for JS-heavy sites, 65 extractions, `subagent_*` stats
+merged; `malformed_json=0`). Details in the round report
+`docs/reports/qwen4-config-matrix.md` era commits.
 
 ---
 

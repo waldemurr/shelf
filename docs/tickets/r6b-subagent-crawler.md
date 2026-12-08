@@ -1,8 +1,9 @@
 # R6B — Subagent crawler (ticket, NOT implemented)
 
-Status: **recorded only** — deliberately not implemented in this round.
-Recorded per Requirements v2; R6A (`backend/app/workers/crawl_plan.py`) covers
-the near-term need with an in-process polite crawl plan.
+Status: **implemented behind `ENABLE_SUBAGENT_CRAWL` (default off)** —
+`backend/app/workers/subagent.py`, isolated arq job `job_subagent_crawl`,
+stats keys `subagent_*` (+ shared `crawl_*`), budgets `SUBAGENT_*`.
+R6A remains the production path until the benchmark below passes.
 
 ## Problem
 

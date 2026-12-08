@@ -109,6 +109,19 @@ class Settings(BaseSettings):
     CRAWL_DOMAIN_JITTER_MS: int = 200
     EXTRACTION_BATCH_SIZE: int = 5
 
+    # ---- Subagent crawler (R6B, docs/tickets/r6b-subagent-crawler.md) ----
+    # Default off; R6A's plan stays the production path until the benchmark
+    # in the ticket passes. When on, job_crawl hands deep crawling to an
+    # isolated arq job whose LLM planner picks the next pages each iteration.
+    ENABLE_SUBAGENT_CRAWL: bool = False
+    SUBAGENT_MAX_ITERATIONS: int = 3
+    SUBAGENT_PAGE_BUDGET: int = 15
+    SUBAGENT_WALL_CLOCK_SECONDS: int = 300
+    SUBAGENT_PLAN_BATCH: int = 5
+    # cleaned-text length below which the subagent asks Camoufox for a render
+    SUBAGENT_BROWSER_MIN_CHARS: int = 500
+    SUBAGENT_BROWSER_CONCURRENCY: int = 2
+
     QUEUE_BACKEND: str = "redis_arq"
     QUEUE_LAG_PAUSE_THRESHOLD: int = 1000
 

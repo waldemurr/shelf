@@ -13,6 +13,7 @@ from app.core.config import settings
 TOPIC_TO_JOB = {
     "crawl.requests": "job_crawl",
     "crawl.results": "job_crawl_result",
+    "crawl.subagent": "job_subagent_crawl",
     "supplier.enrich": "job_enrich",
     "discover.requests": "job_discover",
     "supplier.upserts": "job_index",
