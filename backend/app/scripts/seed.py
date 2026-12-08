@@ -1,11 +1,17 @@
 """Load curated seed data. Idempotent: upserts by normalized_name."""
 from __future__ import annotations
-import asyncio, csv, re
+
+import asyncio
+import csv
+import re
 from pathlib import Path
+
 from sqlalchemy import select
-from app.db.session import SessionLocal
-from app.db.models import Supplier, SupplierContact, Category, SupplierCategory
+
 from app.core.config import settings
+from app.db.models import Category, Supplier, SupplierContact
+from app.db.session import SessionLocal
+
 
 def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", s.lower()).strip()
@@ -16,10 +22,14 @@ async def load_categories(db):
         return
     with path.open(encoding="utf-8") as f:
         for row in csv.DictReader(f):
+            synonyms = (row.get("synonyms") or "").split("|") if row.get("synonyms") else None
             exists = (await db.execute(select(Category).where(Category.name_en == row["name_en"]))).scalars().first()
             if not exists:
                 db.add(Category(name_en=row["name_en"], name_ru=row["name_ru"],
-                                synonyms=(row.get("synonyms") or "").split("|") if row.get("synonyms") else None))
+                                synonyms=synonyms))
+            elif synonyms != (exists.synonyms or None):
+                # taxonomy grew: refresh synonyms so R2 synonym matching sees them
+                exists.synonyms = synonyms
     await db.commit()
 
 async def load_suppliers(db):

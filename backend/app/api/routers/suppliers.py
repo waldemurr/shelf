@@ -1,13 +1,32 @@
 from __future__ import annotations
+
+import uuid
 from uuid import UUID
-from fastapi import APIRouter, Depends, Query, HTTPException
-from sqlalchemy import select, func, or_, text
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.db.session import get_db
-from app.db.models import Supplier, SupplierContact, SupplierCategory, Category, SearchEvent
+
 from app.api.deps import get_current_user_optional
+from app.db.models import Category, SearchEvent, Supplier, SupplierCategory, SupplierContact
+from app.db.session import get_db
+from app.workers.pipeline import resolve_category_terms
 
 router = APIRouter(prefix="/suppliers", tags=["suppliers"])
+
+async def _cards(db: AsyncSession, suppliers: list[Supplier]) -> list[dict]:
+    """Base cards with a batched categories[] attachment (one query, no N+1)."""
+    cats: dict[UUID, list[dict]] = {}
+    if suppliers:
+        rows = (await db.execute(
+            select(SupplierCategory.supplier_id, Category.name_en, Category.name_ru)
+            .join(Category, Category.id == SupplierCategory.category_id)
+            .where(SupplierCategory.supplier_id.in_([s.id for s in suppliers]))
+            .order_by(Category.name_ru)
+        )).all()
+        for sid, name_en, name_ru in rows:
+            cats.setdefault(sid, []).append({"name_en": name_en, "name_ru": name_ru})
+    return [{**_card(s), "categories": cats.get(s.id, [])} for s in suppliers]
 
 @router.get("")
 async def list_suppliers(
@@ -20,27 +39,42 @@ async def list_suppliers(
     user=Depends(get_current_user_optional),
 ):
     stmt = select(Supplier)
+    rank_matched = None
+    if category:
+        # R2: match on names AND synonyms (the same mapping the extractor uses)
+        cat_ids = await resolve_category_terms(db, [category])
+        matched = select(SupplierCategory.supplier_id).where(
+            SupplierCategory.category_id.in_(cat_ids or [uuid.UUID(int=0)])
+        )
+        if q:
+            # R2 product rule: a supplier is kept even when only some of its
+            # categories match the query — matching ones rank first, nobody
+            # is filtered out (the point is to never re-search a supplier).
+            rank_matched = matched
+        else:
+            # category-only browse stays an explicit filter.
+            stmt = stmt.where(Supplier.id.in_(matched))
     if q:
         like = f"%{q}%"
         stmt = stmt.where(or_(Supplier.name.ilike(like), Supplier.description.ilike(like)))
     if region:
         stmt = stmt.where(Supplier.region == region)
-    if category:
-        stmt = stmt.join(SupplierCategory, SupplierCategory.supplier_id == Supplier.id) \
-                   .join(Category, Category.id == SupplierCategory.category_id) \
-                   .where(or_(Category.name_en == category, Category.name_ru == category))
+
+    order = []
+    if rank_matched is not None:
+        order.append(case((Supplier.id.in_(rank_matched), 0), else_=1))
+    order += [Supplier.data_completeness.desc().nullslast(), Supplier.created_at.desc()]
 
     total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
     rows = (await db.execute(
-        stmt.order_by(Supplier.data_completeness.desc().nullslast(), Supplier.created_at.desc())
-            .offset((page - 1) * page_size).limit(page_size)
+        stmt.order_by(*order).offset((page - 1) * page_size).limit(page_size)
     )).scalars().all()
 
     db.add(SearchEvent(user_id=user.id if user else None, query=q,
                        filters={"category": category, "region": region}, result_count=total))
     await db.commit()
 
-    return {"total": total, "page": page, "items": [_card(s) for s in rows]}
+    return {"total": total, "page": page, "items": await _cards(db, list(rows))}
 
 def _card(s: Supplier) -> dict:
     return {
@@ -58,6 +92,11 @@ async def get_supplier(supplier_id: UUID, db: AsyncSession = Depends(get_db)):
     if not s:
         raise HTTPException(404, "not found")
     contacts = (await db.execute(select(SupplierContact).where(SupplierContact.supplier_id == s.id))).scalars().all()
+    cats = (await db.execute(
+        select(Category).join(SupplierCategory, SupplierCategory.category_id == Category.id)
+        .where(SupplierCategory.supplier_id == s.id).order_by(Category.name_ru)
+    )).scalars().all()
     return {**_card(s),
+            "categories": [{"name_en": c.name_en, "name_ru": c.name_ru} for c in cats],
             "contacts": [{"type": c.type, "value": c.value, "is_verified": c.is_verified} for c in contacts],
             "certificates": s.certificates, "delivery_terms": s.delivery_terms}

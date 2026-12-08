@@ -9,7 +9,13 @@ category hint (product/industry terms like "мука", "упаковка", "оп
 require a product listing or price. Example: a homepage with an "О компании"
 section and a "Контакты" block showing a phone and a city IS a valid partial
 supplier. Use "partial": false only for full catalog/product pages with detailed
-offerings. If the page is not a supplier at all, set "is_supplier_page": false."""
+offerings. If the page is not a supplier at all, set "is_supplier_page": false.
+
+"categories" is a LIST with 0..N entries: real suppliers usually sell several
+product lines, and every line present on the page must be listed. Example: a
+flour-and-pasta producer with a feed line → ["мука", "крупы", "макароны", "комбикорм"].
+A single-category page yields one entry; a page with no discernible product lines
+yields []. Never drop a product line just because it is secondary to the page."""
 
 EXTRACT_SCHEMA = {
     "name": "string|null",
@@ -35,7 +41,10 @@ distributor, food producer selling B2B, ingredients or packaging supplier) in RU
 A corporate homepage of such a company counts, even without prices on the page itself —
 contacts (phone/email) or product/industry hints are enough. News portals, blogs,
 glossaries, educational content and unrelated businesses do not.
-Return STRICT JSON: {"is_supplier_page": bool, "confidence": 0..1, "reason": "short"}."""
+Also list the product categories the page mentions (0..N, lowercase nouns as they
+appear, e.g. ["мука", "макароны"]).
+Return STRICT JSON: {"is_supplier_page": bool, "confidence": 0..1, "reason": "short",
+"category_hints": ["..."]}."""
 
 RATIONALE_SYSTEM = """You write ONE short sentence (max 140 chars) explaining why a purchasing
 manager should contact this supplier for the given query. Language = user's query language (RU/EN).

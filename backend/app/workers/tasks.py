@@ -1,16 +1,21 @@
 from __future__ import annotations
+
 import json
 import logging
-from sqlalchemy import select
-from app.db.session import SessionLocal
-from app.db.models import Source, CrawlJob, DiscoveryRun, Supplier
-from app.fetchers.http import HttpFetcher
-from app.fetchers.camoufox import CamoufoxFetcher
-from app.core.config import settings
+
 from app.ai.client import llm
-from app.ai.prompts import EXTRACT_SYSTEM, EXTRACT_SCHEMA
-from app.workers.pipeline import (upsert_supplier_from_extraction, register_discovered_source,
-                                  record_enrich_stats, supplier_field_count)
+from app.ai.prompts import EXTRACT_SCHEMA, EXTRACT_SYSTEM
+from app.core.config import settings
+from app.db.models import CrawlJob
+from app.db.session import SessionLocal
+from app.fetchers.camoufox import CamoufoxFetcher
+from app.fetchers.http import HttpFetcher
+from app.workers.pipeline import (
+    count_supplier_categories,
+    record_enrich_stats,
+    supplier_field_count,
+    upsert_supplier_from_extraction,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,12 +34,15 @@ async def job_crawl(ctx, payload: dict):
         db.add(CrawlJob(source_id=payload.get("source_id"), status="done",
                         payload={"url": url, "status": doc.status}, attempts=1))
         await db.commit()
-    # chain: hand off to extraction (run_id carried so enrich can update run stats)
+    # chain: hand off to extraction (run_id carried so enrich can update run stats;
+    # category_hints from the classifier let a category-less homepage still map
+    # onto the taxonomy)
     from app.queue.redis_arq import queue
     from app.queue.topics import SUPPLIER_ENRICH
     await queue.enqueue(SUPPLIER_ENRICH, {
         "url": url, "html": doc.html[:200_000], "run_id": payload.get("run_id"),
         "source_id": payload.get("source_id"),
+        "category_hints": payload.get("category_hints") or [],
     })
 
 async def job_crawl_result(ctx, payload: dict):
@@ -135,17 +143,36 @@ async def job_enrich(ctx, payload: dict):
     meta: dict = {"partial": bool(data.get("partial"))}
     if second_hop:
         meta["second_hop_url"] = second_hop
+
+    # R2: classifier category hints (from discovery) are a prior for homepages
+    # whose extraction found no product lines; union without duplication.
+    hints = [h for h in (payload.get("category_hints") or []) if isinstance(h, str)]
+    if hints:
+        known = {c.lower() for c in (data.get("categories") or []) if isinstance(c, str)}
+        data["categories"] = list(data.get("categories") or []) + [
+            h for h in hints if h.lower() not in known
+        ]
+
     async with SessionLocal() as db:
-        await upsert_supplier_from_extraction(db, data, source_url=url, meta=meta)
+        supplier = await upsert_supplier_from_extraction(db, data, source_url=url, meta=meta)
+        if supplier is not None:
+            n_cats = await count_supplier_categories(db, supplier.id)
+            unmapped = (supplier.meta or {}).get("unmapped_categories") or []
+        else:
+            n_cats, unmapped = 0, []
         await db.commit()
 
     final_partial = bool(data.get("partial"))
     stats_delta["suppliers_partial" if final_partial else "suppliers_full"] = 1
+    if n_cats >= 2:
+        stats_delta["suppliers_multi_category"] = 1
+    if unmapped:
+        stats_delta["unmapped_categories"] = {u: 1 for u in unmapped}
     logger.info(
         "enrich source_id=%s stage=done fields=%d ok=true second_hop=%s final_partial=%s "
-        "name=%r url=%s",
+        "name=%r url=%s categories=%d unmapped=%d",
         payload.get("source_id"), supplier_field_count(data),
-        bool(second_hop), final_partial, data.get("name"), url,
+        bool(second_hop), final_partial, data.get("name"), url, n_cats, len(unmapped),
     )
     try:
         await record_enrich_stats(run_id, stats_delta)

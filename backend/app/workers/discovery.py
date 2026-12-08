@@ -8,7 +8,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from urllib.parse import urlparse
 
-from app.ai.client import LLMError, llm
+from app.ai.client import LLMError, llm, start_usage_tracking, stop_usage_tracking
 from app.ai.prompts import CLASSIFY_SYSTEM
 from app.core.config import settings
 from app.db.models import DiscoveryRun
@@ -17,7 +17,6 @@ from app.fetchers.camoufox import CamoufoxFetcher
 from app.fetchers.http import HttpFetcher
 from app.queue.redis_arq import queue
 from app.queue.topics import CRAWL_REQUESTS
-from app.ai.client import start_usage_tracking, stop_usage_tracking
 from app.workers.pipeline import register_discovered_source
 
 logger = logging.getLogger(__name__)
@@ -44,6 +43,8 @@ def new_run_state(query: str, region: str | None) -> dict:
         "seed_sites_verified": 0,
         "suppliers_partial": 0,
         "suppliers_full": 0,
+        "suppliers_multi_category": 0,   # R2: filled by enrich via record_enrich_stats
+        "unmapped_categories": {},       # R2: string -> count, merged by enrich
         "second_hop_triggered": 0,
         "second_hop_success": 0,
     }
@@ -323,10 +324,15 @@ async def _process_candidates(db, run_id: str, urls: list[str], seen: set[str],
         if src:
             state["sources_found"] += 1
             state["sources_new"] += 1
-            logger.info("discovery[%s]: stage=register accepted new url=%s source_id=%s (%d/%d)",
-                        run_id, u, src.id, state["sources_found"], settings.DISCOVER_TARGET_SOURCES)
+            hints = [h for h in (verdict.get("category_hints") or [])
+                     if isinstance(h, str) and h.strip()]
+            logger.info("discovery[%s]: stage=register accepted new url=%s source_id=%s (%d/%d) "
+                        "category_hints=%s",
+                        run_id, u, src.id, state["sources_found"],
+                        settings.DISCOVER_TARGET_SOURCES, hints or "[]")
             await queue.enqueue(CRAWL_REQUESTS, {
                 "url": u, "source_id": str(src.id), "run_id": run_id,
+                "category_hints": hints,
             })
             logger.info("discovery[%s]: stage=enqueue crawl url=%s", run_id, u)
         else:
