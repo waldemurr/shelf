@@ -72,16 +72,25 @@ async def test_recrawl_enriches_role_without_duplicating(db_session):
 
 
 async def test_location_level_contact_persists(db_session):
-    """R7: contacts may attach to a location (R1 creates the table; the column
-    already accepts the id)."""
+    """R7×R1: contacts may attach to a location row; others stay supplier-level."""
+    from app.db.models import SupplierLocation
+
+    s = await upsert_supplier_from_extraction(db_session, _team_extraction(),
+                                              source_url="https://torgsnab.ru")
+    branch = SupplierLocation(supplier_id=s.id, kind="branch", city="Набережные Челны",
+                              region="Татарстан")
+    db_session.add(branch)
+    await db_session.flush()
+
     data = _team_extraction()
-    data["contacts"][2]["location_id"] = "11111111-1111-1111-1111-111111111111"
-    s = await upsert_supplier_from_extraction(db_session, data, source_url="https://torgsnab.ru")
+    data["contacts"] = [data["contacts"][2]]  # the logistics phone only
+    data["contacts"][0]["location_id"] = str(branch.id)
+    await upsert_supplier_from_extraction(db_session, data, source_url="https://torgsnab.ru")
     rows = (await db_session.execute(
         SupplierContact.__table__.select().where(SupplierContact.supplier_id == s.id)
     )).all()
     logistics = next(r for r in rows if r.value == "+7 (843) 210-10-11")
-    assert str(logistics.location_id) == "11111111-1111-1111-1111-111111111111"  # branch-level
+    assert logistics.location_id == branch.id  # branch-level
     sales = next(r for r in rows if r.value == "+7 (843) 210-10-10")
     assert sales.location_id is None  # supplier-level
 

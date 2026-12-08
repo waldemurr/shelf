@@ -8,7 +8,14 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_optional
-from app.db.models import Category, SearchEvent, Supplier, SupplierCategory, SupplierContact
+from app.db.models import (
+    Category,
+    SearchEvent,
+    Supplier,
+    SupplierCategory,
+    SupplierContact,
+    SupplierLocation,
+)
 from app.db.session import get_db
 from app.workers.pipeline import resolve_category_terms
 
@@ -16,20 +23,33 @@ router = APIRouter(prefix="/suppliers", tags=["suppliers"])
 
 
 async def _cards(db: AsyncSession, suppliers: list[Supplier]) -> list[dict]:
-    """Base cards with a batched categories[] attachment (one query, no N+1)."""
+    """Base cards with batched categories[] and locations_count (no N+1)."""
     cats: dict[UUID, list[dict]] = {}
+    locs_count: dict[UUID, int] = {}
     if suppliers:
+        ids = [s.id for s in suppliers]
         rows = (
             await db.execute(
                 select(SupplierCategory.supplier_id, Category.name_en, Category.name_ru)
                 .join(Category, Category.id == SupplierCategory.category_id)
-                .where(SupplierCategory.supplier_id.in_([s.id for s in suppliers]))
+                .where(SupplierCategory.supplier_id.in_(ids))
                 .order_by(Category.name_ru)
             )
         ).all()
         for sid, name_en, name_ru in rows:
             cats.setdefault(sid, []).append({"name_en": name_en, "name_ru": name_ru})
-    return [{**_card(s), "categories": cats.get(s.id, [])} for s in suppliers]
+        loc_rows = (
+            await db.execute(
+                select(SupplierLocation.supplier_id, func.count())
+                .where(SupplierLocation.supplier_id.in_(ids))
+                .group_by(SupplierLocation.supplier_id)
+            )
+        ).all()
+        locs_count = {sid: n for sid, n in loc_rows}
+    return [
+        {**_card(s), "categories": cats.get(s.id, []), "locations_count": locs_count.get(s.id, 0)}
+        for s in suppliers
+    ]
 
 
 @router.get("")
@@ -62,7 +82,11 @@ async def list_suppliers(
         like = f"%{q}%"
         stmt = stmt.where(or_(Supplier.name.ilike(like), Supplier.description.ilike(like)))
     if region:
-        stmt = stmt.where(Supplier.region == region)
+        # R1: a region matches the supplier HQ *or* any branch location
+        branch_hit = select(SupplierLocation.supplier_id).where(
+            SupplierLocation.region == region
+        )
+        stmt = stmt.where(or_(Supplier.region == region, Supplier.id.in_(branch_hit)))
 
     order = []
     if rank_matched is not None:
@@ -134,9 +158,36 @@ async def get_supplier(supplier_id: UUID, db: AsyncSession = Depends(get_db)):
         .scalars()
         .all()
     )
+    locations = (
+        (
+            await db.execute(
+                select(SupplierLocation)
+                .where(SupplierLocation.supplier_id == s.id)
+                .order_by(SupplierLocation.is_primary.desc(), SupplierLocation.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
     return {
         **_card(s),
         "categories": [{"name_en": c.name_en, "name_ru": c.name_ru} for c in cats],
+        # R1: one supplier card, N locations; each with its own contacts
+        "locations": [
+            {
+                "id": str(l.id),
+                "kind": l.kind,
+                "country": l.country,
+                "region": l.region,
+                "city": l.city,
+                "address": l.address,
+                "phone": l.phone,
+                "email": l.email,
+                "operating_regions": l.operating_regions,
+                "is_primary": l.is_primary,
+            }
+            for l in locations
+        ],
         # R7: a team with roles; location_id NULL = supplier-level (HQ) contact
         "contacts": [
             {

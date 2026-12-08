@@ -13,6 +13,7 @@ from app.fetchers.http import HttpFetcher
 from app.workers.pipeline import (
     count_role_contacts,
     count_supplier_categories,
+    count_supplier_locations,
     record_enrich_stats,
     supplier_field_count,
     upsert_supplier_from_extraction,
@@ -195,9 +196,10 @@ async def job_enrich(ctx, payload: dict):
         if supplier is not None:
             n_cats = await count_supplier_categories(db, supplier.id)
             n_role_contacts = await count_role_contacts(db, supplier.id)
+            n_locations = await count_supplier_locations(db, supplier.id)
             unmapped = (supplier.meta or {}).get("unmapped_categories") or []
         else:
-            n_cats, n_role_contacts, unmapped = 0, 0, []
+            n_cats, n_role_contacts, n_locations, unmapped = 0, 0, 0, []
         await db.commit()
 
     final_partial = bool(data.get("partial"))
@@ -208,9 +210,11 @@ async def job_enrich(ctx, payload: dict):
         stats_delta["unmapped_categories"] = {u: 1 for u in unmapped}
     if n_role_contacts:
         stats_delta["contacts_with_role"] = n_role_contacts
+    if n_locations >= 2:
+        stats_delta["suppliers_with_multiple_locations"] = 1
     logger.info(
         "enrich source_id=%s stage=done fields=%d ok=true second_hop=%s final_partial=%s "
-        "name=%r url=%s categories=%d unmapped=%d contacts_with_role=%d",
+        "name=%r url=%s categories=%d unmapped=%d contacts_with_role=%d locations=%d",
         payload.get("source_id"),
         supplier_field_count(data),
         bool(second_hop),
@@ -220,6 +224,7 @@ async def job_enrich(ctx, payload: dict):
         n_cats,
         len(unmapped),
         n_role_contacts,
+        n_locations,
     )
     try:
         await record_enrich_stats(run_id, stats_delta)

@@ -26,7 +26,15 @@ offerings. If the page is not a supplier at all, set "is_supplier_page": false.
 product lines, and every line present on the page must be listed. Example: a
 flour-and-pasta producer with a feed line → ["мука", "крупы", "макароны", "комбикорм"].
 A single-category page yields one entry; a page with no discernible product lines
-yields []. Never drop a product line just because it is secondary to the page."""
+yields []. Never drop a product line just because it is secondary to the page.
+
+"locations" lists every office/branch/plant/store/warehouse the page mentions
+(0..N) — one supplier may serve several cities. kind: "hq" for the head office,
+"branch"/"store"/"warehouse" otherwise; omit the whole list if the page shows a
+single office. Fill the fields the page actually shows (region/city/address...).
+If a contact on the page belongs to a specific branch, set that contact's
+"city" so it can be attached to the right location; leave city null for
+shared/HQ contacts."""
 
 EXTRACT_SCHEMA = {
     "name": "string|null",
@@ -41,6 +49,18 @@ EXTRACT_SCHEMA = {
             "person_name": "string|null",
             "role": "string|null",
             "department": "string|null",
+            "city": "string|null",
+        }
+    ],
+    "locations": [
+        {
+            "kind": "hq|branch|store|warehouse",
+            "country": "string|null",
+            "region": "string|null",
+            "city": "string|null",
+            "address": "string|null",
+            "phone": "string|null",
+            "email": "string|null",
         }
     ],
     "categories": ["string"],

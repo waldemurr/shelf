@@ -50,6 +50,9 @@ class Supplier(Base):
     categories = relationship(
         "SupplierCategory", back_populates="supplier", cascade="all, delete-orphan"
     )
+    locations = relationship(
+        "SupplierLocation", back_populates="supplier", cascade="all, delete-orphan"
+    )
 
 
 class Category(Base):
@@ -74,12 +77,41 @@ class SupplierCategory(Base):
     supplier = relationship("Supplier", back_populates="categories")
 
 
+class SupplierLocation(Base):
+    """R1: branches/stores/warehouses under ONE supplier card (HQ stays on
+    suppliers.region/city for backward compatibility; the primary location is
+    mirrored there on write)."""
+
+    __tablename__ = "supplier_locations"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("suppliers.id"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(16), default="branch")  # hq|branch|store|warehouse
+    country: Mapped[str | None] = mapped_column(String(64))
+    region: Mapped[str | None] = mapped_column(String(128), index=True)
+    city: Mapped[str | None] = mapped_column(String(128))
+    address: Mapped[str | None] = mapped_column(Text)
+    phone: Mapped[str | None] = mapped_column(String(64))
+    email: Mapped[str | None] = mapped_column(String(128))
+    operating_regions: Mapped[list[str] | None] = mapped_column(ARRAY(String))
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
+    meta: Mapped[dict | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    supplier = relationship("Supplier", back_populates="locations")
+
+
 class SupplierContact(Base):
     __tablename__ = "supplier_contacts"
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
     supplier_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("suppliers.id"))
     # NULL = supplier-level (shared/HQ); set = attached to a supplier_locations row (R1)
-    location_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("supplier_locations.id")
+    )
     type: Mapped[str] = mapped_column(String(32))  # phone | email | telegram | whatsapp
     value: Mapped[str] = mapped_column(String(255))
     person_name: Mapped[str | None] = mapped_column(Text)

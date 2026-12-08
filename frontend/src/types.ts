@@ -5,6 +5,19 @@ export type CategoryRef = {
   name_ru: string;
 };
 
+export type SupplierLocation = {
+  id: string;
+  kind: "hq" | "branch" | "store" | "warehouse";
+  country: string | null;
+  region: string | null;
+  city: string | null;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  operating_regions: string[] | null;
+  is_primary: boolean;
+};
+
 export type SupplierCard = {
   id: string;
   name: string;
@@ -19,6 +32,7 @@ export type SupplierCard = {
   data_completeness: number;
   source_url: string | null;
   categories?: CategoryRef[];
+  locations_count?: number;
 };
 
 export type SupplierContact = {
@@ -35,6 +49,7 @@ export type SupplierContact = {
 
 export type SupplierDetail = SupplierCard & {
   contacts: SupplierContact[];
+  locations?: SupplierLocation[];
   certificates: Record<string, unknown> | null;
   delivery_terms: string | null;
 };

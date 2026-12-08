@@ -22,6 +22,13 @@ export default function SupplierCardItem({ supplier }: { supplier: SupplierCard 
         <CompletenessBadge value={supplier.data_completeness} title={t("supplier.completeness")} />
       </div>
       {place && <div className="mt-1 text-sm text-slate-500">{place}</div>}
+      {(supplier.locations_count ?? 0) > 1 && (
+        <div className="mt-1">
+          <span className="badge bg-indigo-50 text-indigo-700">
+            🏢 {t("supplier.locationsBadge", { n: supplier.locations_count })}
+          </span>
+        </div>
+      )}
       {supplier.description && (
         <p className="mt-2 line-clamp-2 text-sm text-slate-700">{supplier.description}</p>
       )}

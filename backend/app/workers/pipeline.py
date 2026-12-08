@@ -7,7 +7,14 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Category, Source, Supplier, SupplierCategory, SupplierContact
+from app.db.models import (
+    Category,
+    Source,
+    Supplier,
+    SupplierCategory,
+    SupplierContact,
+    SupplierLocation,
+)
 
 
 def _norm(name: str) -> str:
@@ -137,6 +144,134 @@ def supplier_field_count(data: dict) -> int:
     return n
 
 
+def domain_of(url: str | None) -> str | None:
+    """Registrable-ish host of a URL / bare domain, None when unparsable."""
+    if not url:
+        return None
+    host = url.strip().lower()
+    if "//" in host:
+        from urllib.parse import urlsplit
+
+        host = urlsplit(host).hostname or ""
+    host = host.split("/")[0].split(":")[0]
+    if host.startswith("www."):
+        host = host[4:]
+    return host or None
+
+
+async def _find_same_brand_supplier(db: AsyncSession, name: str, domain: str | None) -> Supplier | None:
+    """R1 dedup tie-break: the same domain / same normalized brand across two
+    discovered pages is ONE supplier with several locations — but different
+    legal entities (different domains AND different brand names) never merge.
+    """
+    if not domain:
+        return None
+    candidates = (
+        (await db.execute(select(Supplier).where(Supplier.website.is_not(None)))).scalars().all()
+    )
+    norm = _norm(name)
+    brand_prefix = " ".join(norm.split()[:2])
+    for c in candidates:
+        if domain_of(c.website) != domain and domain_of(c.source_url) != domain:
+            continue
+        cn = c.normalized_name or _norm(c.name)
+        c_prefix = " ".join(cn.split()[:2])
+        if norm.startswith(cn) or cn.startswith(norm) or brand_prefix == c_prefix:
+            return c
+    return None
+
+
+async def count_supplier_locations(db: AsyncSession, supplier_id) -> int:
+    return (
+        await db.execute(
+            select(func.count())
+            .select_from(SupplierLocation)
+            .where(SupplierLocation.supplier_id == supplier_id)
+        )
+    ).scalar_one()
+
+
+async def _upsert_locations(
+    db: AsyncSession, supplier: Supplier, locs: list
+) -> dict[str, SupplierLocation]:
+    """Persist extracted locations under one supplier card; return a map
+    normalized-city -> location so contacts can attach to branches."""
+    existing_locs = (
+        (
+            await db.execute(
+                select(SupplierLocation).where(SupplierLocation.supplier_id == supplier.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    def _key(region: str | None, city: str | None, address: str | None) -> tuple:
+        return (_norm_term(region or ""), _norm_term(city or ""), _norm_term((address or "")[:100]))
+
+    by_key = {(_key(l.region, l.city, l.address)): l for l in existing_locs}
+    city_map: dict[str, SupplierLocation] = {_norm_term(l.city or ""): l for l in existing_locs if l.city}
+    order: list[SupplierLocation] = []
+    for raw in locs:
+        if not isinstance(raw, dict):
+            continue
+        region, city = raw.get("region") or None, raw.get("city") or None
+        address = raw.get("address") or None
+        key = _key(region, city, address)
+        row = by_key.get(key)
+        if row is None:
+            row = SupplierLocation(
+                supplier_id=supplier.id,
+                kind=(raw.get("kind") or "branch")[:16],
+                country=raw.get("country") or None,
+                region=region,
+                city=city,
+                address=address,
+                phone=raw.get("phone") or None,
+                email=raw.get("email") or None,
+                operating_regions=raw.get("operating_regions") or None,
+            )
+            db.add(row)
+            by_key[key] = row
+            order.append(row)
+        else:
+            # fill gaps on a re-crawl; never blank out what is already there
+            row.kind = row.kind or (raw.get("kind") or "branch")
+            row.country = raw.get("country") or row.country
+            row.region = region or row.region
+            row.city = city or row.city
+            row.address = address or row.address
+            row.phone = raw.get("phone") or row.phone
+            row.email = raw.get("email") or row.email
+        if city:
+            city_map.setdefault(_norm_term(city), row)
+    await db.flush()  # ids exist for contact attachment below
+
+    # exactly one primary: an explicit hq wins, else keep the existing primary,
+    # else the first location this supplier got
+    all_locs = (
+        (
+            await db.execute(
+                select(SupplierLocation).where(SupplierLocation.supplier_id == supplier.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    primary = next((l for l in all_locs if l.kind == "hq"), None)
+    if primary is None:
+        primary = next((l for l in all_locs if l.is_primary), None)
+    if primary is None:
+        primary = order[0] if order else (all_locs[0] if all_locs else None)
+    for l in all_locs:
+        l.is_primary = l is primary
+    if primary is not None:
+        # mirror the primary location onto the supplier (HQ for backward compat)
+        supplier.region = primary.region or supplier.region
+        supplier.city = primary.city or supplier.city
+    return city_map
+
+
 async def upsert_supplier_from_extraction(
     db: AsyncSession, data: dict, source_url: str, meta: dict | None = None
 ) -> Supplier:
@@ -159,10 +294,22 @@ async def upsert_supplier_from_extraction(
         )
 
     if existing is None:
+        # R1 dedup tie-break: same domain + same brand = one supplier, many
+        # locations; different legal entities never merge.
+        existing = await _find_same_brand_supplier(
+            db, name, domain_of(data.get("website") or source_url)
+        )
+
+    if existing is None:
         existing = Supplier(name=name, normalized_name=norm)
         db.add(existing)
 
-    existing.name = name
+    # a merged multi-location card keeps the cleanest brand name (an HQ page's
+    # "ООО «АгроТрейд»" beats a branch page's "АгроТрейд — Липецк")
+    if existing.name and _norm(name) != _norm(existing.name):
+        existing.name = min(name, existing.name, key=len)
+    else:
+        existing.name = name
     existing.description = data.get("description") or existing.description
     existing.website = data.get("website") or existing.website
     existing.source_url = source_url or existing.source_url
@@ -181,6 +328,9 @@ async def upsert_supplier_from_extraction(
     existing.meta = {**(existing.meta or {}), **(meta or {}), "partial": bool(data.get("partial"))}
     existing.last_seen_at = datetime.now(UTC)
     await db.flush()
+
+    # locations first (R1): the city map lets contacts attach to their branch
+    city_map = await _upsert_locations(db, existing, data.get("locations") or [])
 
     # contacts: a team with roles (R7). Dedupe on (type, value) — re-crawls must
     # not pile up copies — but DO enrich an existing row when a later extraction
@@ -212,12 +362,21 @@ async def upsert_supplier_from_extraction(
             source_url=source_url or None,
         )
         row = by_key.get(key)
+        # R1: a contact tied to a branch city attaches to that location row;
+        # an explicit location_id (manual callers) passes through otherwise
+        contact_city = _norm_term(c.get("city") or "")
+        loc = city_map.get(contact_city) if contact_city else None
+        loc_id = loc.id if loc is not None else (c.get("location_id") or None)
         if row is not None:
             for f, v in fields.items():
                 setattr(row, f, v or getattr(row, f))
+            if loc is not None:
+                row.location_id = loc.id
+            elif not row.location_id and c.get("location_id"):
+                row.location_id = c["location_id"]
         else:
             db.add(SupplierContact(supplier_id=existing.id, type=key[0], value=key[1],
-                                   location_id=c.get("location_id") or None, **fields))
+                                   location_id=loc_id, **fields))
     # primary contact: the sales/manager line if present, else the first one
     contacts_now = (
         await db.execute(select(SupplierContact).where(SupplierContact.supplier_id == existing.id))
@@ -281,6 +440,7 @@ ENRICH_STAT_KEYS = (
     "suppliers_multi_category",
     "unmapped_categories",
     "contacts_with_role",
+    "suppliers_with_multiple_locations",
 )
 
 

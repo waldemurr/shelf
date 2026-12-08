@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -20,7 +21,7 @@ function groupContacts(contacts: SupplierContact[]): { role: string | null; item
       plain.push(c);
     }
   }
-  const sections = [...withRole.entries()]
+  const sections: { role: string | null; items: SupplierContact[] }[] = [...withRole.entries()]
     // sales/manager lines first, the rest alphabetically
     .sort(([a], [b]) => {
       const rank = (r: string) =>
@@ -32,10 +33,46 @@ function groupContacts(contacts: SupplierContact[]): { role: string | null; item
   return sections;
 }
 
+/** R7+R1: grouped contact list, reused for supplier-level and per-location blocks. */
+function ContactSections({ contacts }: { contacts: SupplierContact[] }) {
+  const { t } = useTranslation();
+  if (contacts.length === 0) {
+    return <div className="mt-1 text-sm text-slate-400">{t("supplier.noLocationContacts")}</div>;
+  }
+  return (
+    <div className="mt-1 space-y-3">
+      {groupContacts(contacts).map((section) => (
+        <div key={section.role ?? "__plain"}>
+          <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            {section.role ? t("supplier.contactRole", { role: section.role }) : t("supplier.contactGeneral")}
+          </div>
+          <ul className="mt-1 space-y-2">
+            {section.items.map((c, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-2 text-sm">
+                {c.is_primary && (
+                  <span className="badge bg-sky-50 text-sky-700">★ {t("supplier.primaryContact")}</span>
+                )}
+                <span className="badge bg-slate-100 text-slate-600">{c.type}</span>
+                <span className="font-medium text-slate-800">{c.value}</span>
+                {c.person_name && <span className="text-slate-700">{c.person_name}</span>}
+                {c.department && <span className="text-slate-400">· {c.department}</span>}
+                {c.is_verified && (
+                  <span className="badge bg-emerald-50 text-emerald-700">✓ {t("supplier.verified")}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Manager task #2: evaluate one supplier — contacts, price, MOQ, terms. */
 export default function SupplierDetail() {
   const { id } = useParams();
   const { t, i18n } = useTranslation();
+  const [locTab, setLocTab] = useState<string | null>(null); // selected location id
 
   const { data, isPending, isError, isSuccess } = useQuery({
     queryKey: ["supplier", id],
@@ -67,6 +104,11 @@ export default function SupplierDetail() {
   const place = formatPlace(s);
   const certEntries =
     s.certificates && Object.keys(s.certificates).length > 0 ? Object.entries(s.certificates) : [];
+  // R1: one supplier card, N location tabs; each tab has its own contacts
+  const locations = s.locations ?? [];
+  const activeLoc = locations.find((l) => l.id === locTab) ?? null;
+  const hqContacts = s.contacts.filter((c) => !c.location_id);
+  const locContacts = activeLoc ? s.contacts.filter((c) => c.location_id === activeLoc.id) : [];
 
   return (
     <div className="space-y-4">
@@ -140,43 +182,55 @@ export default function SupplierDetail() {
             <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-400">
               {t("supplier.contacts")}
             </h2>
-            {s.contacts.length === 0 ? (
+            {s.contacts.length === 0 && locations.length === 0 ? (
               <div className="mt-2 text-sm text-slate-500">{t("supplier.noContacts")}</div>
             ) : (
               <div className="mt-2 space-y-4">
-                {groupContacts(s.contacts).map((section) => (
-                  <div key={section.role ?? "__plain"}>
+                {locations.length > 0 && (
+                  <div>
                     <div className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                      {section.role
-                        ? t("supplier.contactRole", { role: section.role })
-                        : t("supplier.contactGeneral")}
+                      {t("supplier.hqContacts")}
                     </div>
-                    <ul className="mt-1 space-y-2">
-                      {section.items.map((c, i) => (
-                        <li key={i} className="flex flex-wrap items-center gap-2 text-sm">
-                          {c.is_primary && (
-                            <span className="badge bg-sky-50 text-sky-700">
-                              ★ {t("supplier.primaryContact")}
-                            </span>
-                          )}
-                          <span className="badge bg-slate-100 text-slate-600">{c.type}</span>
-                          <span className="font-medium text-slate-800">{c.value}</span>
-                          {c.person_name && (
-                            <span className="text-slate-700">{c.person_name}</span>
-                          )}
-                          {c.department && (
-                            <span className="text-slate-400">· {c.department}</span>
-                          )}
-                          {c.is_verified && (
-                            <span className="badge bg-emerald-50 text-emerald-700">
-                              ✓ {t("supplier.verified")}
-                            </span>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
+                    <ContactSections contacts={hqContacts} />
                   </div>
-                ))}
+                )}
+
+                {locations.length > 1 && (
+                  <div className="flex flex-wrap gap-1 border-t border-slate-100 pt-3">
+                    {locations.map((l) => (
+                      <button
+                        key={l.id}
+                        onClick={() => setLocTab(l.id)}
+                        className={
+                          "badge cursor-pointer " +
+                          (activeLoc?.id === l.id
+                            ? "bg-sky-600 text-white"
+                            : "bg-slate-100 text-slate-600 hover:bg-slate-200")
+                        }
+                      >
+                        {l.is_primary ? "★ " : ""}
+                        {l.city || l.region || t("supplier.locationTab", { kind: l.kind })}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {activeLoc && (
+                  <div className="rounded-lg border border-slate-100 bg-slate-50/50 p-3">
+                    <div className="text-sm font-semibold text-slate-700">
+                      {t("supplier.locationTitle", {
+                        city: activeLoc.city || activeLoc.region || "—",
+                      })}{" "}
+                      <span className="text-xs font-normal text-slate-400">
+                        {t("supplier.locationKind", { kind: activeLoc.kind })}
+                      </span>
+                    </div>
+                    {activeLoc.address && (
+                      <div className="mt-0.5 text-sm text-slate-500">{activeLoc.address}</div>
+                    )}
+                    <ContactSections contacts={locContacts} />
+                  </div>
+                )}
               </div>
             )}
           </div>
