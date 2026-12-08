@@ -82,11 +82,18 @@ async def list_suppliers(
         like = f"%{q}%"
         stmt = stmt.where(or_(Supplier.name.ilike(like), Supplier.description.ilike(like)))
     if region:
-        # R1: a region matches the supplier HQ *or* any branch location
+        # R1: a region matches the supplier HQ *or* any branch location; branch
+        # cities count too (real data puts "Сочи" in city, not region)
         branch_hit = select(SupplierLocation.supplier_id).where(
-            SupplierLocation.region == region
+            or_(SupplierLocation.region == region, SupplierLocation.city == region)
         )
-        stmt = stmt.where(or_(Supplier.region == region, Supplier.id.in_(branch_hit)))
+        stmt = stmt.where(
+            or_(
+                Supplier.region == region,
+                Supplier.city == region,
+                Supplier.id.in_(branch_hit),
+            )
+        )
 
     order = []
     if rank_matched is not None:

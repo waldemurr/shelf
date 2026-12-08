@@ -121,12 +121,40 @@ async def _second_hop_url(base_url: str) -> str | None:
     return None
 
 
-async def _extract(url: str, html: str) -> dict | None:
+EXTRACT_TEXT_LIMIT = 12000
+
+
+def page_text(html: str, limit: int = EXTRACT_TEXT_LIMIT) -> str:
+    """Clean page text for the extraction prompt: script/style stripped.
+
+    Feeding raw HTML head [truncated at N chars] made the model miss data that
+    lives in page bodies/footers of large sites (branches in the footer, contact
+    blocks below the fold) — e.g. yugopt.com's 10-branch list was invisible in
+    the first 12k of 1MB markup. Falls back to raw slicing when cleaning yields
+    almost nothing (JS-only dumps).
+    """
+    try:
+        from bs4 import BeautifulSoup
+
+        soup = BeautifulSoup(html, "lxml")
+        for tag in soup(["script", "style", "noscript", "svg"]):
+            tag.decompose()
+        text = " ".join(soup.get_text(" ").split())
+        if len(text) >= 200:
+            return text[:limit]
+    except Exception:
+        pass
+    return html[:limit]
+
+
+async def _extract(url: str, text: str) -> dict | None:
     """One LLM extraction call; None when the output is unusable."""
-    user_prompt = (
-        f"URL: {url}\n\nExtract per schema:\n{EXTRACT_SCHEMA}\n\nPAGE TEXT:\n{html[:12000]}"
+    user_prompt = f"URL: {url}\n\nExtract per schema:\n{EXTRACT_SCHEMA}\n\nPAGE TEXT:\n{text}"
+    # R1/R7 grew the schema (locations[], contact roles) — 1024 default truncates
+    # mid-JSON on pages with many branches/contacts.
+    result = await llm.chat_json(
+        "extraction", EXTRACT_SYSTEM, user_prompt, schema=EXTRACT_SCHEMA, max_tokens=2500
     )
-    result = await llm.chat_json("extraction", EXTRACT_SYSTEM, user_prompt, schema=EXTRACT_SCHEMA)
     if not result.ok:
         logger.error(
             "enrich: extraction unusable url=%s mode=%s err=%s", url, result.mode, result.error
@@ -149,7 +177,7 @@ async def job_enrich(ctx, payload: dict):
         len(html),
     )
 
-    data = await _extract(url, html)
+    data = await _extract(url, page_text(html))
     if data is None:
         return {"ok": False}
     if not data.get("is_supplier_page", True):
@@ -171,7 +199,7 @@ async def job_enrich(ctx, payload: dict):
             try:
                 doc = await _http.fetch(second_hop)
                 if doc.status == 200:
-                    more = await _extract(second_hop, doc.html)
+                    more = await _extract(second_hop, page_text(doc.html))
                     if more and more.get("is_supplier_page", True):
                         data = _merge_extraction(data, more)
                         stats_delta["second_hop_success"] = 1

@@ -106,6 +106,11 @@ async def test_region_search_hits_non_hq_location(db_session):
             assert items[0]["locations_count"] == 2  # badge data on the card
             detail = (await client.get(f"/suppliers/{items[0]['id']}")).json()
             assert len(detail["locations"]) == 2
+            # a branch city matches even when the HQ region does not
+            r2 = await client.get("/suppliers", params={"region": "Воронеж"})
+            assert any(i["name"].startswith("ООО «АгроТрейд»") for i in r2.json()["items"])
+            detail = (await client.get(f"/suppliers/{items[0]['id']}")).json()
+            assert len(detail["locations"]) == 2
     finally:
         app.dependency_overrides.pop(get_db, None)
 
