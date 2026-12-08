@@ -175,6 +175,9 @@ cython_debug/
 !test/golden_*.json
 !frontend/package-lock.json
 !docs/reports/data/*.json
+# qwen4 config-matrix artifacts (raw per-run JSON, fixture manifest/text)
+!docs/reports/data/qwen4-matrix/**/*.json
+!docs/reports/data/qwen4-matrix/**/*.txt
 *.csv
 *.xlsx
 *.xls

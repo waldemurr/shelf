@@ -292,6 +292,22 @@ raw runs in `docs/reports/data/`, reproducible harness
 with equal reliability and better extraction yield → it is the default local
 model (port 8005); qwen3.8-turbo stays as the known-good fallback profile.
 
+### Qwen4 call configuration (thinking, grammars)
+
+Batch extraction was failing on qwen4 because the model spent its thinking
+channel (≈2.5k tokens) before the JSON and truncated at `max_tokens`. The
+config matrix (`scripts/qwen4_matrix.py`, raw data + write-up in
+[docs/reports/qwen4-config-matrix.md](docs/reports/qwen4-config-matrix.md))
+fixed it: `LLM_ENABLE_THINKING=false` for extraction (2.2x fewer output
+tokens, 2.8x faster, strict JSON 6/6), `LLM_ENABLE_THINKING_AGENT=true`
+(the agent is the one workload where thinking earns its tokens — only
+thinking-on scored 3/3 on the consent flow). Extraction uses real
+grammar-constrained JSON Schemas with `maxItems` array caps (contact-directory
+pages otherwise transcribe every contact and blow any token ceiling).
+Quality counters `malformed_json` / `tool_call_schema_failures` now land in
+`discovery_runs.stats`. Verified live: a discovery run with 8/8 batch calls
+parsed, `malformed_json=0` everywhere, zero per-page fallbacks.
+
 ### Agent consent flow
 
 1. The agent prefers `search_suppliers`. If results < `DISCOVER_MIN_RESULTS`, it

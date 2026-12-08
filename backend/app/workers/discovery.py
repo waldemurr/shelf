@@ -45,6 +45,7 @@ def new_run_state(query: str, region: str | None) -> dict:
         "suppliers_partial": 0,
         "suppliers_full": 0,
         # R6A crawl plan (merged in by record_enrich_stats from the crawl jobs)
+        "malformed_json": 0,  # qwen4 matrix: unparseable structured outputs, all stages
         "crawl_pages_fetched": 0,
         "crawl_batches": 0,
         "crawl_batch_fallbacks": 0,

@@ -442,6 +442,11 @@ ENRICH_STAT_KEYS = (
     "contacts_with_role",
     "suppliers_with_multiple_locations",
     "llm_enrich",
+    # qwen4 config matrix: structured-output quality counters (merged from
+    # crawl-plan and enrich jobs; discovery's own share lives in stats.llm)
+    "malformed_json",
+    "tool_call_schema_failures",
+    "llm_crawl",
     # R6A crawl plan (merged from the crawl jobs)
     "crawl_pages_fetched",
     "crawl_batches",

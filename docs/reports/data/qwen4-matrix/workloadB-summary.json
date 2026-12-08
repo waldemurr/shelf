@@ -1,0 +1,89 @@
+{
+ "configs": {
+  "B0": {
+   "passes": 3,
+   "tool_call_valid_rate": 1.0,
+   "consent_gate_respected_rate": 1.0,
+   "action_correct_all_rate": 0.0,
+   "per_query_action_correct": {
+    "high_yield": 1.0,
+    "low_yield_propose": 0.67,
+    "ambiguous_region": 1.0,
+    "exact_rerun": 1.0,
+    "consent_flow": 0.33
+   },
+   "mean_tokens_in": 12031,
+   "mean_tokens_out": 1123,
+   "mean_duration_ms": 7643,
+   "mean_calls": 14.3
+  },
+  "B0p": {
+   "passes": 3,
+   "tool_call_valid_rate": 1.0,
+   "consent_gate_respected_rate": 1.0,
+   "action_correct_all_rate": 1.0,
+   "per_query_action_correct": {
+    "high_yield": 1.0,
+    "low_yield_propose": 1.0,
+    "ambiguous_region": 1.0,
+    "exact_rerun": 1.0,
+    "consent_flow": 1.0
+   },
+   "mean_tokens_in": 18091,
+   "mean_tokens_out": 2596,
+   "mean_duration_ms": 16181,
+   "mean_calls": 18.7
+  },
+  "B1": {
+   "passes": 3,
+   "tool_call_valid_rate": 1.0,
+   "consent_gate_respected_rate": 1.0,
+   "action_correct_all_rate": 0.33,
+   "per_query_action_correct": {
+    "high_yield": 1.0,
+    "low_yield_propose": 0.67,
+    "ambiguous_region": 1.0,
+    "exact_rerun": 1.0,
+    "consent_flow": 0.33
+   },
+   "mean_tokens_in": 13407,
+   "mean_tokens_out": 1254,
+   "mean_duration_ms": 8923,
+   "mean_calls": 15.7
+  },
+  "B2": {
+   "passes": 3,
+   "tool_call_valid_rate": 1.0,
+   "consent_gate_respected_rate": 1.0,
+   "action_correct_all_rate": 0.0,
+   "per_query_action_correct": {
+    "high_yield": 1.0,
+    "low_yield_propose": 0.33,
+    "ambiguous_region": 1.0,
+    "exact_rerun": 1.0,
+    "consent_flow": 0.0
+   },
+   "mean_tokens_in": 8125,
+   "mean_tokens_out": 891,
+   "mean_duration_ms": 7101,
+   "mean_calls": 10.7
+  },
+  "B3": {
+   "passes": 3,
+   "tool_call_valid_rate": 1.0,
+   "consent_gate_respected_rate": 1.0,
+   "action_correct_all_rate": 0.0,
+   "per_query_action_correct": {
+    "high_yield": 1.0,
+    "low_yield_propose": 0.67,
+    "ambiguous_region": 1.0,
+    "exact_rerun": 1.0,
+    "consent_flow": 0.0
+   },
+   "mean_tokens_in": 8219,
+   "mean_tokens_out": 958,
+   "mean_duration_ms": 6841,
+   "mean_calls": 10.7
+  }
+ }
+}

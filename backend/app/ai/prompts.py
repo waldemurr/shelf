@@ -75,6 +75,88 @@ EXTRACT_SCHEMA = {
     "confidence": "number",
 }
 
+# Real JSON Schema (draft-2020-12 style, llama.cpp-compatible: no unions beyond
+# ["x","null"], no unsupported keywords) for grammar-constrained decoding. This
+# mirrors the EXTRACT_SCHEMA pseudo-schema above, which stays the PROMPT text;
+# the two must be updated together. "url" exists only in batch mode (per-page
+# echo required by BATCH_EXTRACT_INSTRUCTION) and is marked optional here.
+_PAGE_OBJ_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "url": {"type": ["string", "null"]},
+        "name": {"type": ["string", "null"]},
+        "description": {"type": ["string", "null"]},
+        "region": {"type": ["string", "null"]},
+        "city": {"type": ["string", "null"]},
+        "website": {"type": ["string", "null"]},
+        # maxItems caps are load-bearing: the grammar pressures the model to
+        # transcribe EVERY contact, and directory pages with 50+ contacts
+        # truncate at any sane max_tokens (live run c885c373). llama.cpp
+        # converts maxItems into a grammar-level count bound.
+        "contacts": {
+            "type": "array",
+            "maxItems": 25,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "type": {"type": ["string", "null"]},
+                    "value": {"type": ["string", "null"]},
+                    "person_name": {"type": ["string", "null"]},
+                    "role": {"type": ["string", "null"]},
+                    "department": {"type": ["string", "null"]},
+                    "city": {"type": ["string", "null"]},
+                },
+            },
+        },
+        "locations": {
+            "type": "array",
+            "maxItems": 15,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": ["string", "null"]},
+                    "country": {"type": ["string", "null"]},
+                    "region": {"type": ["string", "null"]},
+                    "city": {"type": ["string", "null"]},
+                    "address": {"type": ["string", "null"]},
+                    "phone": {"type": ["string", "null"]},
+                    "email": {"type": ["string", "null"]},
+                },
+            },
+        },
+        "categories": {"type": "array", "maxItems": 25, "items": {"type": "string"}},
+        "price_value": {"type": ["number", "null"]},
+        "price_currency": {"enum": ["RUB", "BYN", "KZT", None]},
+        "price_unit": {"type": ["string", "null"]},
+        "moq_text": {"type": ["string", "null"]},
+        "certificates": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": ["string", "null"]},
+                    "url": {"type": ["string", "null"]},
+                },
+            },
+        },
+        "delivery_terms": {"type": ["string", "null"]},
+        "partial": {"type": ["boolean", "null"]},
+        "is_supplier_page": {"type": ["boolean", "null"]},
+        "confidence": {"type": ["number", "null"]},
+    },
+}
+
+BATCH_EXTRACT_JSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "pages": {"type": "array", "items": _PAGE_OBJ_SCHEMA},
+    },
+    "required": ["pages"],
+}
+
+SINGLE_EXTRACT_JSON_SCHEMA = _PAGE_OBJ_SCHEMA
+
 CLASSIFY_SYSTEM = """Decide if the page belongs to a food-supplier company (wholesale food
 distributor, food producer selling B2B, ingredients or packaging supplier) in RU/BY/KZ.
 A corporate homepage of such a company counts, even without prices on the page itself —

@@ -42,6 +42,11 @@ class LLMUsage:
     tokens_in: int = 0
     tokens_out: int = 0
     errors: int = 0
+    # Qwen4-matrix quality counters: structured-output parses that failed even
+    # after tolerant recovery, and native tool calls whose name/args failed
+    # schema validation (see app.ai.agent.validate_tool_call).
+    malformed_json: int = 0
+    tool_call_schema_failures: int = 0
     detail: dict[str, int] = field(default_factory=dict)  # per-task call counts
 
     def as_dict(self) -> dict[str, Any]:
@@ -50,6 +55,8 @@ class LLMUsage:
             "tokens_in": self.tokens_in,
             "tokens_out": self.tokens_out,
             "errors": self.errors,
+            "malformed_json": self.malformed_json,
+            "tool_call_schema_failures": self.tool_call_schema_failures,
             "calls_by_task": dict(self.detail),
         }
 
@@ -178,6 +185,20 @@ def validate_llm_config() -> None:
         raise LLMConfigError("LLM_SUPPORTS_TOOLS must be auto|true|false")
     if settings.LLM_SUPPORTS_JSON_SCHEMA not in {"auto", "true", "false"}:
         raise LLMConfigError("LLM_SUPPORTS_JSON_SCHEMA must be auto|true|false")
+    if settings.LLM_RESPONSE_FORMAT_MODE not in {
+        "auto",
+        "json_schema",
+        "json_object",
+        "plain",
+        "none",
+    }:
+        raise LLMConfigError(
+            "LLM_RESPONSE_FORMAT_MODE must be auto|json_schema|json_object|plain|none"
+        )
+    if settings.LLM_ENABLE_THINKING not in {"auto", "true", "false"}:
+        raise LLMConfigError("LLM_ENABLE_THINKING must be auto|true|false")
+    if settings.LLM_REASONING_EFFORT not in {"", "off", "low", "medium", "high"}:
+        raise LLMConfigError("LLM_REASONING_EFFORT must be off|low|medium|high or empty")
 
 
 def resolve_model(task: str) -> str:
@@ -302,18 +323,42 @@ class LLMClient:
 
     # -- public API ------------------------------------------------------------
 
+    def _chat_template_kwargs(self, task: str | None = None) -> dict[str, Any] | None:
+        """Server-side template controls (llama.cpp): thinking toggle + effort.
+
+        Driven by LLM_ENABLE_THINKING / LLM_REASONING_EFFORT with per-task
+        overrides LLM_<KNOB>_<TASK> (same pattern as LLM_MODEL_<TASK>);
+        both default to auto/empty = nothing is sent, matching pre-matrix
+        payloads. Matrix evidence: thinking OFF for extraction, ON for agent.
+        """
+        kw: dict[str, Any] = {}
+        thinking = settings.LLM_ENABLE_THINKING
+        effort = settings.LLM_REASONING_EFFORT
+        if task:
+            thinking = getattr(settings, f"LLM_ENABLE_THINKING_{task.upper()}", "") or thinking
+            effort = getattr(settings, f"LLM_REASONING_EFFORT_{task.upper()}", "") or effort
+        if thinking in {"true", "false"}:
+            kw["enable_thinking"] = thinking == "true"
+        if effort:
+            kw["reasoning_effort"] = effort
+        return kw or None
+
     async def chat(
         self,
         messages: list[dict[str, Any]],
         model: str,
         *,
+        task: str | None = None,
         temperature: float = 0.2,
         max_tokens: int | None = None,
         response_format: dict[str, Any] | None = None,
         tools: list[dict[str, Any]] | None = None,
         tool_choice: str | dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """One Chat Completions call; returns the assistant message dict."""
+        """One Chat Completions call; returns the assistant message dict.
+
+        `task` selects the per-task chat_template_kwargs overrides (extraction,
+        classifier, rationale, agent)."""
         payload: dict[str, Any] = {"model": model, "messages": messages, "temperature": temperature}
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
@@ -323,6 +368,9 @@ class LLMClient:
             payload["tools"] = tools
         if tool_choice is not None:
             payload["tool_choice"] = tool_choice
+        kw = self._chat_template_kwargs(task)
+        if kw:
+            payload["chat_template_kwargs"] = kw
         data = await self._post(payload)
         return self._message(data)
 
@@ -331,6 +379,7 @@ class LLMClient:
         msg = await self.chat(
             [{"role": "system", "content": system}, {"role": "user", "content": user}],
             resolve_model(task),
+            task=task,
             temperature=0.2,
             max_tokens=max_tokens,
         )
@@ -348,7 +397,15 @@ class LLMClient:
         self._tally_task(task)
         model = resolve_model(task)
         caps = await self.probe_capabilities()
-        mode = caps.json_mode()
+        forced = settings.LLM_RESPONSE_FORMAT_MODE
+        # auto = probe-decided (unchanged behavior); anything else is an
+        # operator override, e.g. the qwen4 config matrix winner.
+        if forced in {"json_schema", "json_object", "plain"}:
+            mode = forced
+        elif forced == "none":
+            mode = "plain"  # and skip response_format entirely below
+        else:
+            mode = caps.json_mode()
         instruction = ""
         response_format: dict[str, Any] | None = None
 
@@ -364,6 +421,7 @@ class LLMClient:
                 msg = await self.chat(
                     [{"role": "system", "content": system}, {"role": "user", "content": user}],
                     model,
+                    task=task,
                     temperature=0.1,
                     max_tokens=max_tokens,
                     response_format=response_format,
@@ -389,6 +447,7 @@ class LLMClient:
             msg = await self.chat(
                 messages,
                 model,
+                task=task,
                 temperature=0.1,
                 max_tokens=max_tokens,
                 response_format=response_format,
@@ -402,6 +461,9 @@ class LLMClient:
         content = msg.get("content")
         parsed = extract_json(content if isinstance(content, str) else None)
         if not isinstance(parsed, dict):
+            usage = current_usage()
+            if usage is not None:
+                usage.malformed_json += 1
             logger.error("LLM returned unparseable JSON (mode=%s): %.200r", mode, content)
             return JSONResult(
                 ok=False, data={}, error="malformed or non-JSON LLM output", mode=mode

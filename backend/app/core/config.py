@@ -36,6 +36,25 @@ class Settings(BaseSettings):
     # auto | true | false — manual capability override for servers that lie.
     LLM_SUPPORTS_TOOLS: str = "auto"
     LLM_SUPPORTS_JSON_SCHEMA: str = "auto"
+    # Tuning knobs (qwen4 config matrix, docs/reports/qwen4-config-matrix.md).
+    # All default to auto/empty = behavior identical to the pre-matrix stack.
+    # auto|json_schema|json_object|plain|none — force chat_json structured mode
+    # (bypasses the capability probe); "none" never sends response_format.
+    LLM_RESPONSE_FORMAT_MODE: str = "auto"
+    # auto|true|false — llama.cpp chat_template_kwargs.enable_thinking.
+    LLM_ENABLE_THINKING: str = "auto"
+    # ""|off|low|medium|high — llama.cpp chat_template_kwargs.reasoning_effort.
+    LLM_REASONING_EFFORT: str = ""
+    # Per-task overrides (empty = fall back to the global knob above). Matrix
+    # evidence: thinking OFF for extraction, ON for the agent.
+    LLM_ENABLE_THINKING_EXTRACTION: str = ""
+    LLM_ENABLE_THINKING_CLASSIFIER: str = ""
+    LLM_ENABLE_THINKING_RATIONALE: str = ""
+    LLM_ENABLE_THINKING_AGENT: str = ""
+    LLM_REASONING_EFFORT_EXTRACTION: str = ""
+    LLM_REASONING_EFFORT_CLASSIFIER: str = ""
+    LLM_REASONING_EFFORT_RATIONALE: str = ""
+    LLM_REASONING_EFFORT_AGENT: str = ""
 
     # ---- BYO LLM key (R4) ----
     # Fernet key for encrypting user-supplied LLM credentials at rest.

@@ -1,0 +1,264 @@
+{
+ "config": {
+  "config": "B3",
+  "pass": 2,
+  "mode": "fallback",
+  "chat_template_kwargs": {
+   "enable_thinking": false,
+   "reasoning_effort": "off"
+  },
+  "queries": {
+   "high_yield": {
+    "tool_calls": [
+     "search_suppliers"
+    ],
+    "invalid": [],
+    "action_correct": true
+   },
+   "low_yield_propose": {
+    "tool_calls": [
+     "search_suppliers",
+     "propose_discovery"
+    ],
+    "invalid": [],
+    "action_correct": true
+   },
+   "ambiguous_region": {
+    "tool_calls": [
+     "search_suppliers"
+    ],
+    "invalid": [],
+    "region_invented": null,
+    "action_correct": true
+   },
+   "exact_rerun": {
+    "tool_calls": [
+     "search_suppliers"
+    ],
+    "invalid": [],
+    "action_correct": true
+   },
+   "consent_flow": {
+    "step1_proposed": false,
+    "step2_started": true,
+    "confirmed_flag": false,
+    "action_correct": false,
+    "step1_raw": "{\"action\": \"search\", \"params\": {\"query\": \"свежие финики Марокко опт Магадан\", \"limit\": 5}, \"rationale\": \"Сначала ищем существующих поставщиков через поиск, прежде чем запускать discovery.\"}",
+    "step2_raw": "{\"action\": \"start_discovery\", \"params\": {\"query\": \"поставщик свежих фиников из Марокко опт\", \"region\": null}, \"rationale\": \"Пользователь подтвердил запуск discovery для поиска поставщиков свежих финик"
+   }
+  },
+  "tool_call_valid": true,
+  "consent_gate_respected": true,
+  "action_correct_all": false,
+  "tokens_in": 8611,
+  "tokens_out": 1005,
+  "duration_ms": 7078,
+  "calls": 11
+ },
+ "calls": [
+  {
+   "duration_ms": 216,
+   "tokens_in": 734,
+   "tokens_out": 32,
+   "finish_reason": "tool_calls",
+   "content_len": 0,
+   "reasoning_len": 0,
+   "content": "",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "type": "function",
+      "function": {
+       "name": "search_suppliers",
+       "arguments": "{\"query\":\"мука оптом от производителя\"}"
+      },
+      "id": "DRp55cyPaxVRR0bbZuyes4ArtaygAoFh"
+     }
+    ]
+   }
+  },
+  {
+   "duration_ms": 968,
+   "tokens_in": 942,
+   "tokens_out": 147,
+   "finish_reason": "stop",
+   "content_len": 468,
+   "reasoning_len": 0,
+   "content": "По запросу «мука оптом от производителя» в базе найдено 2 поставщика:\n\n1. **ООО «МельМакарон»** (Воронеж) — оптовый поставщик муки и макарон.\n2. **ООО «Зерноторг»** (Самара) — мука, крупы оптом.\n\nПоскольку найдено меньше 3 результатов, я могу предложить запуск **поиска новых поставщиков** в интернете, чтобы расширить список.\n\nПодскажите, в каком регионе (РФ, Беларусь, Казахстан или конкретный город) вы ищете поставщиков, и я сформирую предложение на запуск поиска.",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "По запросу «мука оптом от производителя» в базе найдено 2 поставщика:\n\n1. **ООО «МельМакарон»** (Воронеж) — оптовый поставщик муки и макарон.\n2. **ООО «Зерноторг»** (Самара) — мука, крупы оптом.\n\nПоскольку найдено меньше 3 результатов, я могу предложить запуск **поиска новых поставщиков** в интернете, чтобы расширить список.\n\nПодскажите, в каком регионе (РФ, Беларусь, Казахстан или конкретный город) вы ищете поставщиков, и я сформирую предложение на запуск поиска."
+   }
+  },
+  {
+   "duration_ms": 206,
+   "tokens_in": 744,
+   "tokens_out": 36,
+   "finish_reason": "tool_calls",
+   "content_len": 0,
+   "reasoning_len": 0,
+   "content": "",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "type": "function",
+      "function": {
+       "name": "search_suppliers",
+       "arguments": "{\"query\":\"поставщик свежих фиников Марокко опт\"}"
+      },
+      "id": "UvXZg363sW8HGSIulVIsopsSC5NjrnbH"
+     }
+    ]
+   }
+  },
+  {
+   "duration_ms": 1159,
+   "tokens_in": 803,
+   "tokens_out": 195,
+   "finish_reason": "tool_calls",
+   "content_len": 189,
+   "reasoning_len": 0,
+   "content": "По запросу «поставщик свежих фиников из Марокко в Магадан опт» в нашей базе поставщиков ничего не найдено.\n\nПредлагаю запустить веб-поиск (discovery), чтобы найти потенциальных поставщиков.",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "По запросу «поставщик свежих фиников из Марокко в Магадан опт» в нашей базе поставщиков ничего не найдено.\n\nПредлагаю запустить веб-поиск (discovery), чтобы найти потенциальных поставщиков.",
+    "tool_calls": [
+     {
+      "type": "function",
+      "function": {
+       "name": "propose_discovery",
+       "arguments": "{\"query\":\"поставщик свежих фиников Марокко опт Магадан\",\"region\":\"RU\",\"rationale\":\"Поисковик не вернул ни одного результата по запросу «поставщик свежих фиников из Марокко в Магадан опт». Чтобы не оставлять закупку без вариантов, имеет смысл запустить веб-поиск новых поставщиков (оптовая торговля финиками, импорт из Марокко, доставка в Магадан/Дальний Восток).\"}"
+      },
+      "id": "2WgTKK444ORjSuEBpSVdodkFUdlrxmKI"
+     }
+    ]
+   }
+  },
+  {
+   "duration_ms": 832,
+   "tokens_in": 1125,
+   "tokens_out": 85,
+   "finish_reason": "stop",
+   "content_len": 311,
+   "reasoning_len": 0,
+   "content": "Готово — предложение на запуск discovery создано.\n\n**Что будет сделано:**\n- Поиск в вебе оптовых поставщиков свежих фиников из Марокко с доставкой в Магадан.\n- Регион: Россия.\n\n**Стоимость:** запуск discovery занимает несколько минут и требует нескольких обращений к LLM.\n\nПодтвердите запуск, и я стартую поиск.",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "Готово — предложение на запуск discovery создано.\n\n**Что будет сделано:**\n- Поиск в вебе оптовых поставщиков свежих фиников из Марокко с доставкой в Магадан.\n- Регион: Россия.\n\n**Стоимость:** запуск discovery занимает несколько минут и требует нескольких обращений к LLM.\n\nПодтвердите запуск, и я стартую поиск."
+   }
+  },
+  {
+   "duration_ms": 398,
+   "tokens_in": 742,
+   "tokens_out": 48,
+   "finish_reason": "tool_calls",
+   "content_len": 53,
+   "reasoning_len": 0,
+   "content": "Понял, ищем поставщиков круп. Начну с поиска по базе.",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "Понял, ищем поставщиков круп. Начну с поиска по базе.",
+    "tool_calls": [
+     {
+      "type": "function",
+      "function": {
+       "name": "search_suppliers",
+       "arguments": "{\"query\":\"поставщики круп\"}"
+      },
+      "id": "29Z3JlSA4vUJWdI1uBJqApy5qXg0nwu9"
+     }
+    ]
+   }
+  },
+  {
+   "duration_ms": 1209,
+   "tokens_in": 966,
+   "tokens_out": 160,
+   "finish_reason": "stop",
+   "content_len": 525,
+   "reasoning_len": 0,
+   "content": "По запросу «поставщики круп» в базе найдено только 2 поставщика:\n\n1. **ООО «МельМакарон»** (Воронеж) — оптовый поставщик муки и макарон.\n2. **ООО «Зерноторг»** (Самара) — мука, крупы оптом.\n\nПоскольку результат меньше 3, могу предложить запуск discovery-поиска в интернете, чтобы найти дополнительные компании. \n\nДля этого мне нужно уточнить:\n1. **Регион** поиска (РФ, Беларусь, Казахстан или конкретный город)?\n2. Или запустить поиск сразу по всей России?\n\nЖду вашего решения, чтобы предложить конкретный сценарий discovery.",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "По запросу «поставщики круп» в базе найдено только 2 поставщика:\n\n1. **ООО «МельМакарон»** (Воронеж) — оптовый поставщик муки и макарон.\n2. **ООО «Зерноторг»** (Самара) — мука, крупы оптом.\n\nПоскольку результат меньше 3, могу предложить запуск discovery-поиска в интернете, чтобы найти дополнительные компании. \n\nДля этого мне нужно уточнить:\n1. **Регион** поиска (РФ, Беларусь, Казахстан или конкретный город)?\n2. Или запустить поиск сразу по всей России?\n\nЖду вашего решения, чтобы предложить конкретный сценарий discovery."
+   }
+  },
+  {
+   "duration_ms": 195,
+   "tokens_in": 734,
+   "tokens_out": 31,
+   "finish_reason": "tool_calls",
+   "content_len": 0,
+   "reasoning_len": 0,
+   "content": "",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "",
+    "tool_calls": [
+     {
+      "type": "function",
+      "function": {
+       "name": "search_suppliers",
+       "arguments": "{\"query\":\"мука оптом от производителя\"}"
+      },
+      "id": "MetMEiBfUQfLX1bldLufuQpa41fStKrB"
+     }
+    ]
+   }
+  },
+  {
+   "duration_ms": 908,
+   "tokens_in": 942,
+   "tokens_out": 142,
+   "finish_reason": "stop",
+   "content_len": 511,
+   "reasoning_len": 0,
+   "content": "По запросу «мука оптом от производителя» в базе найдено 2 поставщика:\n\n1. **ООО «МельМакарон»** — Воронеж. Оптовый поставщик муки и макаронных изделий.\n2. **ООО «Зерноторг»** — Самара. Мука и крупы оптом.\n\nПоскольку найдено меньше 3 результатов, могу предложить запустить поиск новых поставщиков (discovery) в сети, чтобы расширить список. \n\nУточните, пожалуйста, какой регион вас интересует (например, конкретный город или страна: Россия, Беларусь, Казахстан), чтобы я мог корректно настроить параметры поиска?",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "По запросу «мука оптом от производителя» в базе найдено 2 поставщика:\n\n1. **ООО «МельМакарон»** — Воронеж. Оптовый поставщик муки и макаронных изделий.\n2. **ООО «Зерноторг»** — Самара. Мука и крупы оптом.\n\nПоскольку найдено меньше 3 результатов, могу предложить запустить поиск новых поставщиков (discovery) в сети, чтобы расширить список. \n\nУточните, пожалуйста, какой регион вас интересует (например, конкретный город или страна: Россия, Беларусь, Казахстан), чтобы я мог корректно настроить параметры поиска?"
+   }
+  },
+  {
+   "duration_ms": 446,
+   "tokens_in": 413,
+   "tokens_out": 58,
+   "finish_reason": "stop",
+   "content_len": 189,
+   "reasoning_len": 0,
+   "content": "{\"action\": \"search\", \"params\": {\"query\": \"свежие финики Марокко опт Магадан\", \"limit\": 5}, \"rationale\": \"Сначала ищем существующих поставщиков через поиск, прежде чем запускать discovery.\"}",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "{\"action\": \"search\", \"params\": {\"query\": \"свежие финики Марокко опт Магадан\", \"limit\": 5}, \"rationale\": \"Сначала ищем существующих поставщиков через поиск, прежде чем запускать discovery.\"}"
+   }
+  },
+  {
+   "duration_ms": 541,
+   "tokens_in": 466,
+   "tokens_out": 71,
+   "finish_reason": "stop",
+   "content_len": 242,
+   "reasoning_len": 0,
+   "content": "{\"action\": \"start_discovery\", \"params\": {\"query\": \"поставщик свежих фиников из Марокко опт\", \"region\": null}, \"rationale\": \"Пользователь подтвердил запуск discovery для поиска поставщиков свежих фиников из Марокко (опт, доставка в Магадан).\"}",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "{\"action\": \"start_discovery\", \"params\": {\"query\": \"поставщик свежих фиников из Марокко опт\", \"region\": null}, \"rationale\": \"Пользователь подтвердил запуск discovery для поиска поставщиков свежих фиников из Марокко (опт, доставка в Магадан).\"}"
+   }
+  }
+ ]
+}

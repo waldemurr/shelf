@@ -4,7 +4,7 @@ import json
 import logging
 
 from app.ai.client import llm, start_usage_tracking, stop_usage_tracking
-from app.ai.prompts import EXTRACT_SCHEMA, EXTRACT_SYSTEM
+from app.ai.prompts import EXTRACT_SCHEMA, EXTRACT_SYSTEM, SINGLE_EXTRACT_JSON_SCHEMA
 from app.ai.resolver import BYOBudgetExceeded, resolve_client
 from app.core.config import settings
 from app.db.models import CrawlJob
@@ -74,15 +74,37 @@ async def job_crawl(ctx, payload: dict):
             logger.warning("crawl: BYO client resolution failed (%s); plan on system key", e)
             plan_client = None
         if plan_allowed:
+            # usage tracking wraps the plan so its malformed_json counter
+            # (batch extraction quality, qwen4 matrix) lands in run stats
+            start_usage_tracking()
             try:
                 plan_stats = await run_crawl_plan(
                     url, doc.html, run_id=run_id,
                     hints=payload.get("category_hints") or [], client=plan_client,
                 )
+            except Exception as e:
+                stop_usage_tracking()
+                logger.warning("crawl: plan failed url=%s err=%s", url, e)
+            else:
+                plan_usage = stop_usage_tracking()
                 if plan_stats:
                     await record_enrich_stats(run_id, plan_stats)
-            except Exception as e:
-                logger.warning("crawl: plan failed url=%s err=%s", url, e)
+                if plan_usage and plan_usage.get("calls"):
+                    try:
+                        await record_enrich_stats(run_id, {
+                            "malformed_json": plan_usage.get("malformed_json", 0),
+                            "tool_call_schema_failures":
+                                plan_usage.get("tool_call_schema_failures", 0),
+                            "llm_crawl": {
+                                "calls": plan_usage["calls"],
+                                "tokens_in": plan_usage["tokens_in"],
+                                "tokens_out": plan_usage["tokens_out"],
+                                "errors": plan_usage["errors"],
+                                "malformed_json": plan_usage.get("malformed_json", 0),
+                            },
+                        })
+                    except Exception as e:
+                        logger.warning("crawl: plan usage merge failed run_id=%s err=%s", run_id, e)
     # chain: hand off to extraction (run_id carried so enrich can update run stats;
     # category_hints from the classifier let a category-less homepage still map
     # onto the taxonomy)
@@ -189,10 +211,13 @@ def page_text(html: str, limit: int = EXTRACT_TEXT_LIMIT) -> str:
 async def _extract(url: str, text: str, client=None) -> dict | None:
     """One LLM extraction call; None when the output is unusable."""
     user_prompt = f"URL: {url}\n\nExtract per schema:\n{EXTRACT_SCHEMA}\n\nPAGE TEXT:\n{text}"
-    # R1/R7 grew the schema (locations[], contact roles) — 1024 default truncates
-    # mid-JSON on pages with many branches/contacts.
+    # Real JSON schema (grammar-constrained decoding) — replaces the pseudo
+    # EXTRACT_SCHEMA-as-grammar accident; qwen4 matrix A2/A4 showed 100% strict
+    # parses with it. maxItems caps in the schema bound contact-directory
+    # pages; 4000 leaves headroom under the caps (live: capped page ≈ 2.2k).
     result = await (client or llm).chat_json(
-        "extraction", EXTRACT_SYSTEM, user_prompt, schema=EXTRACT_SCHEMA, max_tokens=2500
+        "extraction", EXTRACT_SYSTEM, user_prompt, schema=SINGLE_EXTRACT_JSON_SCHEMA,
+        max_tokens=4000,
     )
     if not result.ok:
         logger.error(
@@ -325,12 +350,17 @@ async def job_enrich(ctx, payload: dict):
     enrich_usage = stop_usage_tracking()
     if run_id and enrich_usage and enrich_usage.get("calls"):
         try:
-            await record_enrich_stats(run_id, {"llm_enrich": {
-                "calls": enrich_usage["calls"],
-                "tokens_in": enrich_usage["tokens_in"],
-                "tokens_out": enrich_usage["tokens_out"],
-                "errors": enrich_usage["errors"],
-            }})
+            await record_enrich_stats(run_id, {
+                "malformed_json": enrich_usage.get("malformed_json", 0),
+                "tool_call_schema_failures": enrich_usage.get("tool_call_schema_failures", 0),
+                "llm_enrich": {
+                    "calls": enrich_usage["calls"],
+                    "tokens_in": enrich_usage["tokens_in"],
+                    "tokens_out": enrich_usage["tokens_out"],
+                    "errors": enrich_usage["errors"],
+                    "malformed_json": enrich_usage.get("malformed_json", 0),
+                },
+            })
         except Exception as e:
             logger.warning("enrich: usage merge failed run_id=%s err=%s", run_id, e)
     return {"ok": True}

@@ -32,7 +32,7 @@ import re
 from urllib.parse import urljoin, urlsplit
 
 from app.ai.client import LLMError, llm
-from app.ai.prompts import EXTRACT_SCHEMA, EXTRACT_SYSTEM
+from app.ai.prompts import BATCH_EXTRACT_JSON_SCHEMA, EXTRACT_SCHEMA, EXTRACT_SYSTEM
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.fetchers.http import HttpFetcher
@@ -286,8 +286,12 @@ async def _extract_batch_chunk(chunk: list[tuple[str, str]], *, client=None) -> 
         f"\nReturn one object per page as described.{BATCH_EXTRACT_INSTRUCTION}"
     )
     try:
+        # Real JSON schema (qwen4 matrix A2/A4: 100% strict parses with
+        # grammar-constrained decoding + thinking off). maxItems caps bound
+        # directory pages; 8000 covers 5 capped page objects (~2.2k each).
         result = await (client or llm).chat_json(
-            "extraction", EXTRACT_SYSTEM, user_prompt, max_tokens=4000
+            "extraction", EXTRACT_SYSTEM, user_prompt, schema=BATCH_EXTRACT_JSON_SCHEMA,
+            max_tokens=8000,
         )
     except LLMError as e:
         logger.warning("crawl-plan: batch extraction failed: %s", e)

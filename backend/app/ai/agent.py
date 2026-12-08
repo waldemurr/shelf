@@ -20,7 +20,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.client import LLMError, llm
+from app.ai.client import LLMError, current_usage, llm
 from app.ai.json_utils import extract_json
 from app.core.config import settings
 from app.db.models import DiscoveryRun, Supplier
@@ -385,6 +385,39 @@ def _normalize_fallback_action(action: str) -> str:
     }.get(action, "answer")
 
 
+def validate_tool_call(name: str, args: Any) -> list[str]:
+    """Schema-lite validation of a native tool call against TOOLS parameters.
+
+    Returns a list of problems; empty means the call is executable. Runs BEFORE
+    _exec_tool so a malformed call is counted (stats.llm.tool_call_schema_failures)
+    and reported back to the model instead of crashing or silently mis-executing.
+    """
+    if not isinstance(args, dict):
+        return ["args is not an object"]
+    spec = next((t["function"] for t in TOOLS if t["function"]["name"] == name), None)
+    if spec is None:
+        return [f"unknown tool: {name}"]
+    params = spec.get("parameters") or {}
+    problems: list[str] = []
+    for req in params.get("required") or []:
+        if args.get(req) in (None, ""):
+            problems.append(f"missing required arg: {req}")
+    for key, prop in (params.get("properties") or {}).items():
+        if key not in args or args[key] is None:
+            continue
+        val = args[key]
+        expected = prop.get("type")
+        if expected == "integer" and (isinstance(val, bool) or not isinstance(val, int)):
+            problems.append(f"arg {key}: expected integer, got {type(val).__name__}")
+        elif expected == "boolean" and not isinstance(val, bool):
+            problems.append(f"arg {key}: expected boolean, got {type(val).__name__}")
+        elif expected == "string" and not isinstance(val, str):
+            problems.append(f"arg {key}: expected string, got {type(val).__name__}")
+        if "enum" in prop and isinstance(val, str) and val not in prop["enum"]:
+            problems.append(f"arg {key}: {val!r} not in {prop['enum']}")
+    return problems
+
+
 async def run_agent(
     db: AsyncSession,
     query: str,
@@ -447,7 +480,7 @@ async def _run_native(
 
     for _ in range(4):  # bounded tool loop
         msg = await (client or llm).chat(
-            messages, model, temperature=0.2, tools=TOOLS, tool_choice="auto"
+            messages, model, task="agent", temperature=0.2, tools=TOOLS, tool_choice="auto"
         )
         calls = msg.get("tool_calls") or []
         messages.append(msg)
@@ -459,9 +492,19 @@ async def _run_native(
             name = fn.get("name") or ""
             raw = fn.get("args", fn.get("arguments") or "{}")
             parsed = raw if isinstance(raw, dict) else (extract_json(raw) or {})
-            result = await _exec_tool(
-                db, name, parsed if isinstance(parsed, dict) else {}, confirm_discovery, user_id
-            )
+            problems = validate_tool_call(name, parsed)
+            if problems:
+                usage = current_usage()
+                if usage is not None:
+                    usage.tool_call_schema_failures += 1
+                logger.warning(
+                    "agent: invalid tool call %s (%s): %s", name, raw, "; ".join(problems)
+                )
+                result = {"error": "invalid_tool_call", "problems": problems}
+            else:
+                result = await _exec_tool(
+                    db, name, parsed if isinstance(parsed, dict) else {}, confirm_discovery, user_id
+                )
             rationale = rationale or str(parsed.get("rationale") or "")
             last_action = name
             last_result = result

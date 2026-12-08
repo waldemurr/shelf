@@ -1,0 +1,109 @@
+{
+ "config": {
+  "config": "A3",
+  "pass": 1,
+  "batch_size": 2,
+  "response_format": "json_schema",
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  },
+  "parse_success": true,
+  "strict_json_success": true,
+  "suppliers_extracted": 5,
+  "tokens_in": 13511,
+  "tokens_out": 2450,
+  "duration_ms": 12691,
+  "calls": 3,
+  "chunks": [
+   {
+    "prompt_hash": "1dcbf9dd3800",
+    "finish_reason": "stop",
+    "content_len": 2906,
+    "reasoning_len": 0,
+    "json_valid_strict": true,
+    "json_valid_after_recovery": true,
+    "contract_ok": true,
+    "pages_answered": 2,
+    "pages_expected": 2,
+    "suppliers_extracted": 2,
+    "mean_fields_non_null": 11.5,
+    "pages_in_response": 2,
+    "raw_content_snippet": "{\"pages\": [{\"url\": \"https://bkstrim.by/\", \"name\": \"ООО «БК СТРИМ»\", \"description\": \"Поставка продуктов питания оптом и в розницу: мука, сахар, патока, растительное масло, маргарин, дрожжи, пищевой пше"
+   },
+   {
+    "prompt_hash": "1aca25398344",
+    "finish_reason": "stop",
+    "content_len": 3118,
+    "reasoning_len": 0,
+    "json_valid_strict": true,
+    "json_valid_after_recovery": true,
+    "contract_ok": true,
+    "pages_answered": 2,
+    "pages_expected": 2,
+    "suppliers_extracted": 2,
+    "mean_fields_non_null": 11.5,
+    "pages_in_response": 2,
+    "raw_content_snippet": "{\"pages\": [{\"url\": \"https://sahar.by/\", \"name\": \"ОАО «Жабинковский сахарный завод»\", \"description\": \"Производитель сахара и побочных продуктов переработки сахарной свёклы. Работает с 1963 года. Более "
+   },
+   {
+    "prompt_hash": "acbc3abf9a3a",
+    "finish_reason": "stop",
+    "content_len": 927,
+    "reasoning_len": 0,
+    "json_valid_strict": true,
+    "json_valid_after_recovery": true,
+    "contract_ok": true,
+    "pages_answered": 1,
+    "pages_expected": 1,
+    "suppliers_extracted": 1,
+    "mean_fields_non_null": 11.0,
+    "pages_in_response": 1,
+    "raw_content_snippet": "{\"pages\":[{\"url\":\"https://altynka.kz/\",\"name\":\"ТОО «Алтынка»\",\"description\":\"Крупный казахстанский производитель пшеничной муки. Собственная мельница в Павлодаре, полный цикл производства, стабильное "
+   }
+  ]
+ },
+ "calls": [
+  {
+   "duration_ms": 5120,
+   "tokens_in": 2838,
+   "tokens_out": 1045,
+   "finish_reason": "stop",
+   "content_len": 2906,
+   "reasoning_len": 0,
+   "content": "{\"pages\": [{\"url\": \"https://bkstrim.by/\", \"name\": \"ООО «БК СТРИМ»\", \"description\": \"Поставка продуктов питания оптом и в розницу: мука, сахар, патока, растительное масло, маргарин, дрожжи, пищевой пшеничный глютен, консервация, лимонная кислота. Доставка по Минску и всей территории Республики Беларусь.\", \"region\": \"Минская область\", \"city\": \"Минск\", \"website\": \"https://bkstrim.by/\", \"contacts\": [{\"type\": \"phone\", \"value\": \"+375 (17) 218-10-33\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Минск\"}, {\"type\": \"phone\", \"value\": \"+375 (17) 218-10-32\", \"person_name\": null, \"role\": \"бухгалтерия\", \"department\": null, \"city\": \"Минск\"}, {\"type\": \"phone\", \"value\": \"+375 (29) 166-61-41\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Минск\"}, {\"type\": \"email\", \"value\": \"info@bkstrim.by\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Минск\"}, {\"type\": \"email\", \"value\": \"bkstrim@bk.ru\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Минск\"}], \"locations\": [{\"kind\": \"hq\", \"country\": \"Беларусь\", \"region\": \"Минская область\", \"city\": \"Минск\", \"address\": \"пр-т Независимости, д.169, пом. 901\", \"phone\": \"+375 (17) 218-10-33\", \"email\": \"info@bkstrim.by\"}], \"categories\": [\"мука\", \"сахар\", \"маргарин\", \"растительное масло\", \"патока\", \"дрожжи\", \"мука ржаная обдирная\", \"мука ржаная сеяная\", \"консервация\", \"мука пшеничная 1 сорт\", \"лимонная кислота\", \"пищевой пшеничный глютен\", \"пластификаторы\", \"яблочное повидло\", \"фруктово-ягодные начинки\", \"сухофрукты\", \"орехи\"], \"price_value\": null, \"price_currency\": null, \"price_unit\": null, \"moq_text\": null, \"certificates\": [], \"delivery_terms\": \"Бесплатная доставка по Минску и Республике Беларусь. Доставка по всей территории Республики Беларусь. Свой автопарк.\", \"partial\": true, \"is_supplier_page\": true, \"confidence\": 0.92}, {\"url\": \"https://sahartorg.by/\", \"name\": \"ОАО «Сахарторг»\", \"description\": \"Оптовая и розничная торговля. Более 30 лет на рынке (с 1995 года). Ассортимент из нескольких тысяч позиций. Розничная сеть — 12 магазинов формата «у дома». Работают по Беларуси и с зарубежными контрагентами.\", \"region\": \"Гомельская область\", \"city\": \"Гомель\", \"website\": \"https://sahartorg.by/\", \"contacts\": [{\"type\": \"phone\", \"value\": \"+375 232 31-03-82\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Гомель\"}, {\"type\": \"email\", \"value\": \"mail@sahartorg.by\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Гомель\"}], \"locations\": [{\"kind\": \"hq\", \"country\": \"Беларусь\", \"region\": \"Гомельская область\", \"city\": \"Гомель\", \"address\": \"улица Могилёвская, 1а\", \"phone\": \"+375 232 31-03-82\", \"email\": \"mail@sahartorg.by\"}], \"categories\": [\"сахар\", \"продукты питания\"], \"price_value\": null, \"price_currency\": null, \"price_unit\": null, \"moq_text\": null, \"certificates\": [], \"delivery_terms\": null, \"partial\": true, \"is_supplier_page\": true, \"confidence\": 0.85}] }",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "{\"pages\": [{\"url\": \"https://bkstrim.by/\", \"name\": \"ООО «БК СТРИМ»\", \"description\": \"Поставка продуктов питания оптом и в розницу: мука, сахар, патока, растительное масло, маргарин, дрожжи, пищевой пшеничный глютен, консервация, лимонная кислота. Доставка по Минску и всей территории Республики Беларусь.\", \"region\": \"Минская область\", \"city\": \"Минск\", \"website\": \"https://bkstrim.by/\", \"contacts\": [{\"type\": \"phone\", \"value\": \"+375 (17) 218-10-33\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Минск\"}, {\"type\": \"phone\", \"value\": \"+375 (17) 218-10-32\", \"person_name\": null, \"role\": \"бухгалтерия\", \"department\": null, \"city\": \"Минск\"}, {\"type\": \"phone\", \"value\": \"+375 (29) 166-61-41\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Минск\"}, {\"type\": \"email\", \"value\": \"info@bkstrim.by\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Минск\"}, {\"type\": \"email\", \"value\": \"bkstrim@bk.ru\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Минск\"}], \"locations\": [{\"kind\": \"hq\", \"country\": \"Беларусь\", \"region\": \"Минская область\", \"city\": \"Минск\", \"address\": \"пр-т Независимости, д.169, пом. 901\", \"phone\": \"+375 (17) 218-10-33\", \"email\": \"info@bkstrim.by\"}], \"categories\": [\"мука\", \"сахар\", \"маргарин\", \"растительное масло\", \"патока\", \"дрожжи\", \"мука ржаная обдирная\", \"мука ржаная сеяная\", \"консервация\", \"мука пшеничная 1 сорт\", \"лимонная кислота\", \"пищевой пшеничный глютен\", \"пластификаторы\", \"яблочное повидло\", \"фруктово-ягодные начинки\", \"сухофрукты\", \"орехи\"], \"price_value\": null, \"price_currency\": null, \"price_unit\": null, \"moq_text\": null, \"certificates\": [], \"delivery_terms\": \"Бесплатная доставка по Минску и Республике Беларусь. Доставка по всей территории Республики Беларусь. Свой автопарк.\", \"partial\": true, \"is_supplier_page\": true, \"confidence\": 0.92}, {\"url\": \"https://sahartorg.by/\", \"name\": \"ОАО «Сахарторг»\", \"description\": \"Оптовая и розничная торговля. Более 30 лет на рынке (с 1995 года). Ассортимент из нескольких тысяч позиций. Розничная сеть — 12 магазинов формата «у дома». Работают по Беларуси и с зарубежными контрагентами.\", \"region\": \"Гомельская область\", \"city\": \"Гомель\", \"website\": \"https://sahartorg.by/\", \"contacts\": [{\"type\": \"phone\", \"value\": \"+375 232 31-03-82\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Гомель\"}, {\"type\": \"email\", \"value\": \"mail@sahartorg.by\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": \"Гомель\"}], \"locations\": [{\"kind\": \"hq\", \"country\": \"Беларусь\", \"region\": \"Гомельская область\", \"city\": \"Гомель\", \"address\": \"улица Могилёвская, 1а\", \"phone\": \"+375 232 31-03-82\", \"email\": \"mail@sahartorg.by\"}], \"categories\": [\"сахар\", \"продукты питания\"], \"price_value\": null, \"price_currency\": null, \"price_unit\": null, \"moq_text\": null, \"certificates\": [], \"delivery_terms\": null, \"partial\": true, \"is_supplier_page\": true, \"confidence\": 0.85}] }"
+   }
+  },
+  {
+   "duration_ms": 5146,
+   "tokens_in": 3067,
+   "tokens_out": 1115,
+   "finish_reason": "stop",
+   "content_len": 3118,
+   "reasoning_len": 0,
+   "content": "{\"pages\": [{\"url\": \"https://sahar.by/\", \"name\": \"ОАО «Жабинковский сахарный завод»\", \"description\": \"Производитель сахара и побочных продуктов переработки сахарной свёклы. Работает с 1963 года. Более 60 лет на рынке, 10000+ тонн свёклы в сутки.\", \"region\": \"Брестская область\", \"city\": \"Жабинка\", \"website\": \"https://sahar.by/\", \"contacts\": [{\"type\": \"phone\", \"value\": \"+375 (1641) 69-937\", \"person_name\": null, \"role\": null, \"department\": \"приёмная\", \"city\": null}, {\"type\": \"phone\", \"value\": \"+375 (1641) 69-917\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}, {\"type\": \"phone\", \"value\": \"+375 (33) 399 06 03\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}, {\"type\": \"email\", \"value\": \"office@sahar.by\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}], \"locations\": [{\"kind\": \"hq\", \"country\": \"Республика Беларусь\", \"region\": \"Брестская область\", \"city\": \"Жабинка\", \"address\": \"225102, Республика Беларусь, Брестская обл., г. Жабинка\", \"phone\": \"+375 (1641) 69-937\", \"email\": \"office@sahar.by\"}], \"categories\": [\"сахар белый кристаллический\", \"сахар желирующий\", \"сахар со специями\", \"меласса\", \"жом\"], \"price_value\": null, \"price_currency\": null, \"price_unit\": null, \"moq_text\": null, \"certificates\": [], \"delivery_terms\": null, \"partial\": true, \"is_supplier_page\": true, \"confidence\": 0.9}, {\"url\": \"https://uladar.by/\", \"name\": \"УП «Борисовский комбинат хлебопродуктов»\", \"description\": \"Крупнейшее зерноперерабатывающее предприятие Республики Беларусь, производитель мукомольно-крупяной продукции, макаронных изделий и комбикормов. Фирменная торговая марка «Уладар».\", \"region\": \"Минская область\", \"city\": \"Борисов\", \"website\": \"https://uladar.by/\", \"contacts\": [{\"type\": \"phone\", \"value\": \"+375 (177) 95-60-00\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}, {\"type\": \"phone\", \"value\": \"+375 (29) 195-60-00\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}, {\"type\": \"phone\", \"value\": \"8 (0177) 73-21-33\", \"person_name\": null, \"role\": null, \"department\": \"приёмная\", \"city\": null}, {\"type\": \"email\", \"value\": \"market@uladar.by\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}], \"locations\": [{\"kind\": \"hq\", \"country\": \"Республика Беларусь\", \"region\": \"Минская область\", \"city\": \"Борисов\", \"address\": \"222518, Республика Беларусь, Минская область, г. Борисов, ул. Труда, 41\", \"phone\": \"+375 (177) 95-60-00\", \"email\": \"market@uladar.by\"}], \"categories\": [\"мука\", \"макаронные изделия\", \"крупы\", \"смеси для производства пиццы\", \"полуфабрикаты мучных изделий\", \"продукты для здорового питания\", \"комбикорм\", \"премиксы\", \"продукция переработки маслосемян рапса\", \"мясо\", \"молоко\"], \"price_value\": null, \"price_currency\": null, \"price_unit\": null, \"moq_text\": null, \"certificates\": [{\"name\": \"FSSC 22000\", \"url\": null}, {\"name\": \"CTB ISO 9001\", \"url\": null}, {\"name\": \"CTB 1470\", \"url\": null}, {\"name\": \"CTB ISO 45001\", \"url\": null}], \"delivery_terms\": \"Отгружаем продукцию автомобильным и железнодорожным транспортом\", \"partial\": true, \"is_supplier_page\": true, \"confidence\": 0.93}]}",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "{\"pages\": [{\"url\": \"https://sahar.by/\", \"name\": \"ОАО «Жабинковский сахарный завод»\", \"description\": \"Производитель сахара и побочных продуктов переработки сахарной свёклы. Работает с 1963 года. Более 60 лет на рынке, 10000+ тонн свёклы в сутки.\", \"region\": \"Брестская область\", \"city\": \"Жабинка\", \"website\": \"https://sahar.by/\", \"contacts\": [{\"type\": \"phone\", \"value\": \"+375 (1641) 69-937\", \"person_name\": null, \"role\": null, \"department\": \"приёмная\", \"city\": null}, {\"type\": \"phone\", \"value\": \"+375 (1641) 69-917\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}, {\"type\": \"phone\", \"value\": \"+375 (33) 399 06 03\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}, {\"type\": \"email\", \"value\": \"office@sahar.by\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}], \"locations\": [{\"kind\": \"hq\", \"country\": \"Республика Беларусь\", \"region\": \"Брестская область\", \"city\": \"Жабинка\", \"address\": \"225102, Республика Беларусь, Брестская обл., г. Жабинка\", \"phone\": \"+375 (1641) 69-937\", \"email\": \"office@sahar.by\"}], \"categories\": [\"сахар белый кристаллический\", \"сахар желирующий\", \"сахар со специями\", \"меласса\", \"жом\"], \"price_value\": null, \"price_currency\": null, \"price_unit\": null, \"moq_text\": null, \"certificates\": [], \"delivery_terms\": null, \"partial\": true, \"is_supplier_page\": true, \"confidence\": 0.9}, {\"url\": \"https://uladar.by/\", \"name\": \"УП «Борисовский комбинат хлебопродуктов»\", \"description\": \"Крупнейшее зерноперерабатывающее предприятие Республики Беларусь, производитель мукомольно-крупяной продукции, макаронных изделий и комбикормов. Фирменная торговая марка «Уладар».\", \"region\": \"Минская область\", \"city\": \"Борисов\", \"website\": \"https://uladar.by/\", \"contacts\": [{\"type\": \"phone\", \"value\": \"+375 (177) 95-60-00\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}, {\"type\": \"phone\", \"value\": \"+375 (29) 195-60-00\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}, {\"type\": \"phone\", \"value\": \"8 (0177) 73-21-33\", \"person_name\": null, \"role\": null, \"department\": \"приёмная\", \"city\": null}, {\"type\": \"email\", \"value\": \"market@uladar.by\", \"person_name\": null, \"role\": null, \"department\": null, \"city\": null}], \"locations\": [{\"kind\": \"hq\", \"country\": \"Республика Беларусь\", \"region\": \"Минская область\", \"city\": \"Борисов\", \"address\": \"222518, Республика Беларусь, Минская область, г. Борисов, ул. Труда, 41\", \"phone\": \"+375 (177) 95-60-00\", \"email\": \"market@uladar.by\"}], \"categories\": [\"мука\", \"макаронные изделия\", \"крупы\", \"смеси для производства пиццы\", \"полуфабрикаты мучных изделий\", \"продукты для здорового питания\", \"комбикорм\", \"премиксы\", \"продукция переработки маслосемян рапса\", \"мясо\", \"молоко\"], \"price_value\": null, \"price_currency\": null, \"price_unit\": null, \"moq_text\": null, \"certificates\": [{\"name\": \"FSSC 22000\", \"url\": null}, {\"name\": \"CTB ISO 9001\", \"url\": null}, {\"name\": \"CTB 1470\", \"url\": null}, {\"name\": \"CTB ISO 45001\", \"url\": null}], \"delivery_terms\": \"Отгружаем продукцию автомобильным и железнодорожным транспортом\", \"partial\": true, \"is_supplier_page\": true, \"confidence\": 0.93}]}"
+   }
+  },
+  {
+   "duration_ms": 2425,
+   "tokens_in": 7606,
+   "tokens_out": 290,
+   "finish_reason": "stop",
+   "content_len": 927,
+   "reasoning_len": 0,
+   "content": "{\"pages\":[{\"url\":\"https://altynka.kz/\",\"name\":\"ТОО «Алтынка»\",\"description\":\"Крупный казахстанский производитель пшеничной муки. Собственная мельница в Павлодаре, полный цикл производства, стабильное качество для HoReCa, розницы и дистрибуции.\",\"region\":\"Астана\",\"city\":\"Астана\",\"website\":\"https://altynka.kz/\",\"contacts\":[{\"type\":\"phone\",\"value\":\"+7-775-163-63-77\",\"person_name\":null,\"role\":\"продажи\",\"department\":null,\"city\":null}],\"locations\":[{\"kind\":\"hq\",\"country\":\"KZ\",\"region\":\"Астана\",\"city\":\"Астана\",\"address\":\"проспект Республика, 64\",\"phone\":\"+7-775-163-63-77\",\"email\":null},{\"kind\":\"warehouse\",\"country\":\"KZ\",\"region\":\"Павлодарская область\",\"city\":\"Павлодар\",\"address\":null,\"phone\":null,\"email\":null}],\"categories\":[\"мука\",\"пшеничная мука\"],\"price_value\":null,\"price_currency\":null,\"price_unit\":null,\"moq_text\":null,\"certificates\":[],\"delivery_terms\":null,\"partial\":true,\"is_supplier_page\":true,\"confidence\":0.72}]}",
+   "reasoning_content": null,
+   "message": {
+    "role": "assistant",
+    "content": "{\"pages\":[{\"url\":\"https://altynka.kz/\",\"name\":\"ТОО «Алтынка»\",\"description\":\"Крупный казахстанский производитель пшеничной муки. Собственная мельница в Павлодаре, полный цикл производства, стабильное качество для HoReCa, розницы и дистрибуции.\",\"region\":\"Астана\",\"city\":\"Астана\",\"website\":\"https://altynka.kz/\",\"contacts\":[{\"type\":\"phone\",\"value\":\"+7-775-163-63-77\",\"person_name\":null,\"role\":\"продажи\",\"department\":null,\"city\":null}],\"locations\":[{\"kind\":\"hq\",\"country\":\"KZ\",\"region\":\"Астана\",\"city\":\"Астана\",\"address\":\"проспект Республика, 64\",\"phone\":\"+7-775-163-63-77\",\"email\":null},{\"kind\":\"warehouse\",\"country\":\"KZ\",\"region\":\"Павлодарская область\",\"city\":\"Павлодар\",\"address\":null,\"phone\":null,\"email\":null}],\"categories\":[\"мука\",\"пшеничная мука\"],\"price_value\":null,\"price_currency\":null,\"price_unit\":null,\"moq_text\":null,\"certificates\":[],\"delivery_terms\":null,\"partial\":true,\"is_supplier_page\":true,\"confidence\":0.72}]}"
+   }
+  }
+ ]
+}

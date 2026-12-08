@@ -165,7 +165,8 @@ async def test_native_mode_proposes_and_stops(monkeypatch, agent_env, no_llm):
     patch_caps(monkeypatch, tools=True)
     orig_exec = agent._exec_tool
 
-    async def fake_chat(messages, model, temperature=0.2, tools=None, tool_choice=None):
+    async def fake_chat(messages, model, task=None, temperature=0.2, tools=None,
+                        tool_choice=None):
         if len(messages) == 2:  # first call -> the model proposes
             return {
                 "tool_calls": [

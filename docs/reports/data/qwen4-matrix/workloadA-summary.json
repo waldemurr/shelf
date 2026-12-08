@@ -1,0 +1,88 @@
+{
+ "configs": {
+  "A0": {
+   "passes": 3,
+   "parse_success_rate": 1.0,
+   "strict_json_rate": 0.0,
+   "mean_suppliers_extracted": 5,
+   "mean_fields_non_null": 11.3,
+   "mean_tokens_in": 11366,
+   "mean_tokens_out": 3063,
+   "mean_duration_ms": 13104,
+   "mean_calls": 1,
+   "finish_reasons": [
+    "stop"
+   ]
+  },
+  "A0p": {
+   "passes": 3,
+   "parse_success_rate": 0.0,
+   "strict_json_rate": 0.0,
+   "mean_suppliers_extracted": 0,
+   "mean_fields_non_null": 0,
+   "mean_tokens_in": 11365,
+   "mean_tokens_out": 4000,
+   "mean_duration_ms": 21362,
+   "mean_calls": 1,
+   "finish_reasons": [
+    "length"
+   ]
+  },
+  "A1": {
+   "passes": 3,
+   "parse_success_rate": 1.0,
+   "strict_json_rate": 1.0,
+   "mean_suppliers_extracted": 5,
+   "mean_fields_non_null": 11.4,
+   "mean_tokens_in": 11366,
+   "mean_tokens_out": 1818,
+   "mean_duration_ms": 7751,
+   "mean_calls": 1,
+   "finish_reasons": [
+    "stop"
+   ]
+  },
+  "A2": {
+   "passes": 3,
+   "parse_success_rate": 1.0,
+   "strict_json_rate": 1.0,
+   "mean_suppliers_extracted": 5,
+   "mean_fields_non_null": 11.4,
+   "mean_tokens_in": 11366,
+   "mean_tokens_out": 1843,
+   "mean_duration_ms": 7796,
+   "mean_calls": 1,
+   "finish_reasons": [
+    "stop"
+   ]
+  },
+  "A3": {
+   "passes": 3,
+   "parse_success_rate": 1.0,
+   "strict_json_rate": 1.0,
+   "mean_suppliers_extracted": 5,
+   "mean_fields_non_null": 11.3,
+   "mean_tokens_in": 13511,
+   "mean_tokens_out": 2422,
+   "mean_duration_ms": 10852,
+   "mean_calls": 3,
+   "finish_reasons": [
+    "stop"
+   ]
+  },
+  "A4": {
+   "passes": 3,
+   "parse_success_rate": 1.0,
+   "strict_json_rate": 1.0,
+   "mean_suppliers_extracted": 5,
+   "mean_fields_non_null": 11.4,
+   "mean_tokens_in": 11366,
+   "mean_tokens_out": 1837,
+   "mean_duration_ms": 7727,
+   "mean_calls": 1,
+   "finish_reasons": [
+    "stop"
+   ]
+  }
+ }
+}

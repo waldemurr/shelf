@@ -1,0 +1,45 @@
+{
+ "sites": [
+  {
+   "fixture": "page-1",
+   "url": "https://bkstrim.by/",
+   "final_url": "https://bkstrim.by/",
+   "html_chars": 46401,
+   "text_chars": 5001,
+   "captured_at": "2026-12-08T16:56:53"
+  },
+  {
+   "fixture": "page-2",
+   "url": "https://sahartorg.by/",
+   "final_url": "https://sahartorg.by/",
+   "html_chars": 205472,
+   "text_chars": 1480,
+   "captured_at": "2026-12-08T16:56:56"
+  },
+  {
+   "fixture": "page-3",
+   "url": "https://sahar.by/",
+   "final_url": "https://sahar.by/",
+   "html_chars": 50974,
+   "text_chars": 3742,
+   "captured_at": "2026-12-08T16:56:57"
+  },
+  {
+   "fixture": "page-4",
+   "url": "https://uladar.by/",
+   "final_url": "https://uladar.by/",
+   "html_chars": 221221,
+   "text_chars": 3160,
+   "captured_at": "2026-12-08T16:56:58"
+  },
+  {
+   "fixture": "page-5",
+   "url": "https://altynka.kz/",
+   "final_url": "https://altynka.kz/",
+   "html_chars": 13063,
+   "text_chars": 12000,
+   "captured_at": "2026-12-08T16:56:58"
+  }
+ ],
+ "note": "cleaned text = exact LLM input; html.gz = raw"
+}
