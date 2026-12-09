@@ -14,6 +14,7 @@ from app.api.routers import (
     discover,
     feed,
     offers,
+    supplier_admin,
     suppliers,
 )
 from app.core.config import settings
@@ -59,6 +60,7 @@ app.include_router(agent_history.router)
 app.include_router(account.router)
 app.include_router(admin.router)
 app.include_router(offers.router)
+app.include_router(supplier_admin.router)
 
 
 @app.get("/healthz")

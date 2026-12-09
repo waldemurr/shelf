@@ -178,6 +178,7 @@ async def get_supplier(supplier_id: UUID, db: AsyncSession = Depends(get_db)):
     )
     return {
         **_card(s),
+        "operating_regions": s.operating_regions,  # R9: shown/edited by managers
         "categories": [{"name_en": c.name_en, "name_ru": c.name_ru} for c in cats],
         # R1: one supplier card, N locations; each with its own contacts
         "locations": [
@@ -198,6 +199,7 @@ async def get_supplier(supplier_id: UUID, db: AsyncSession = Depends(get_db)):
         # R7: a team with roles; location_id NULL = supplier-level (HQ) contact
         "contacts": [
             {
+                "id": str(c.id),  # R9: needed for the manager contact editor
                 "type": c.type,
                 "value": c.value,
                 "person_name": c.person_name,

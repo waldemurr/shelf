@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { fetchSupplier } from "../api";
 import { useAuth } from "../auth";
+import CardEditor from "../components/CardEditor";
 import { Spinner } from "../components/Spinner";
 import { CompletenessBadge } from "../components/badges";
 import OffersPanel from "../components/OffersPanel";
@@ -76,6 +77,9 @@ export default function SupplierDetail() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
   const [locTab, setLocTab] = useState<string | null>(null); // selected location id
+  // R9: manager-only inline card editor
+  const [editing, setEditing] = useState(false);
+  const isManager = user?.role === "manager";
 
   const { data, isPending, isError, isSuccess } = useQuery({
     queryKey: ["supplier", id],
@@ -125,12 +129,26 @@ export default function SupplierDetail() {
             <h1 className="text-xl font-bold">{s.name}</h1>
             {place && <div className="mt-1 text-sm text-slate-500">{place}</div>}
           </div>
-          <CompletenessBadge value={s.data_completeness} title={t("supplier.completeness")} />
+          <div className="flex items-center gap-2">
+            <CompletenessBadge value={s.data_completeness} title={t("supplier.completeness")} />
+            {/* R9: the LLM is not always right — managers correct the card */}
+            {isManager && (
+              <button
+                type="button"
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                onClick={() => setEditing((v) => !v)}
+              >
+                {editing ? t("offers.cancel") : t("supplier.edit")}
+              </button>
+            )}
+          </div>
         </div>
         {s.description && (
           <p className="mt-3 whitespace-pre-line text-sm text-slate-700">{s.description}</p>
         )}
       </div>
+
+      {editing && isManager && <CardEditor s={s} />}
 
       <div className="grid gap-4 md:grid-cols-3">
         <div className="card space-y-4 p-5">

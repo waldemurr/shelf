@@ -299,3 +299,105 @@ export async function fetchOfferHistory(supplierId: string, offerId: string): Pr
   );
   return data.items;
 }
+
+// --- supplier card admin (R9) ---
+
+export type CardPatch = {
+  name?: string;
+  description?: string | null;
+  website?: string | null;
+  region?: string | null;
+  city?: string | null;
+  operating_regions?: string[];
+  category_ids?: string[];
+  merge?: boolean;
+};
+
+export type CardHistoryEntry = {
+  id: string;
+  seq: number;
+  supplier_id: string;
+  action: "create" | "update" | "revert" | "merge";
+  changed_by: string | null;
+  changed_at: string | null;
+  snapshot_before: Record<string, unknown> | null;
+  snapshot_after: Record<string, unknown> | null;
+};
+
+export type ContactInput = {
+  type: string;
+  value: string;
+  location_id?: string | null;
+  person_name?: string | null;
+  role?: string | null;
+  department?: string | null;
+  is_primary?: boolean;
+  source_url?: string | null;
+};
+
+export type LocationInput = {
+  kind: string;
+  country?: string | null;
+  region?: string | null;
+  city?: string | null;
+  address?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  operating_regions?: string[];
+  is_primary?: boolean;
+};
+
+export async function patchSupplier(
+  id: string,
+  body: CardPatch,
+): Promise<Record<string, unknown>> {
+  const { data } = await api.patch(`/suppliers/${id}`, body);
+  return data as Record<string, unknown>;
+}
+
+export async function revertSupplier(id: string, historyId: string): Promise<void> {
+  await api.post(`/suppliers/${id}/revert`, { history_id: historyId });
+}
+
+export async function fetchSupplierHistory(id: string): Promise<CardHistoryEntry[]> {
+  const { data } = await api.get<CardHistoryEntry[]>(`/suppliers/${id}/history`);
+  return data;
+}
+
+export async function addSupplierContact(
+  supplierId: string,
+  body: ContactInput,
+): Promise<void> {
+  await api.post(`/suppliers/${supplierId}/contacts`, body);
+}
+
+export async function patchSupplierContact(
+  supplierId: string,
+  contactId: string,
+  body: Partial<ContactInput>,
+): Promise<void> {
+  await api.patch(`/suppliers/${supplierId}/contacts/${contactId}`, body);
+}
+
+export async function deleteSupplierContact(supplierId: string, contactId: string): Promise<void> {
+  await api.delete(`/suppliers/${supplierId}/contacts/${contactId}`);
+}
+
+export async function addSupplierLocation(supplierId: string, body: LocationInput): Promise<void> {
+  await api.post(`/suppliers/${supplierId}/locations`, body);
+}
+
+export async function patchSupplierLocation(
+  supplierId: string,
+  locationId: string,
+  body: Partial<LocationInput>,
+): Promise<void> {
+  await api.patch(`/suppliers/${supplierId}/locations/${locationId}`, body);
+}
+
+export async function deleteSupplierLocation(
+  supplierId: string,
+  locationId: string,
+): Promise<void> {
+  await api.delete(`/suppliers/${supplierId}/locations/${locationId}`);
+}

@@ -356,3 +356,24 @@ class AgentMessage(Base):
     result_ref: Mapped[dict | None] = mapped_column(JSONB)
     tool_mode: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SupplierCardHistory(Base):
+    """R9: append-only audit trail for supplier-card edits. Every manager write
+    (scalar fields, categories, contacts, locations, merge) inserts one row
+    with full before/after card snapshots; revert = a NEW row restoring a prior
+    snapshot (history itself is never mutated). seq is a database-global
+    Identity — monotonic per supplier follows from that."""
+
+    __tablename__ = "supplier_card_history"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    seq: Mapped[int] = mapped_column(BigInteger, Identity())
+    # soft reference, no FK: a merge history row must survive the deletion of
+    # the merged-away supplier (same pattern as offer history's
+    # reverted_from_history_id)
+    supplier_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
+    action: Mapped[str] = mapped_column(String(16))  # create | update | revert | merge
+    snapshot_before: Mapped[dict | None] = mapped_column(JSONB)
+    snapshot_after: Mapped[dict | None] = mapped_column(JSONB)
+    changed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

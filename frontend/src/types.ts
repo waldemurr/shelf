@@ -33,9 +33,11 @@ export type SupplierCard = {
   source_url: string | null;
   categories?: CategoryRef[];
   locations_count?: number;
+  operating_regions?: string[] | null;
 };
 
 export type SupplierContact = {
+  id?: string; // R9: present since the manager contact editor
   type: string; // phone | email | telegram | whatsapp
   value: string;
   person_name?: string | null;
