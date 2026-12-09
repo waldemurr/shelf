@@ -108,6 +108,29 @@ def quote_yaml(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
 
 
+def _remove_field(lines: list[str], key: str) -> list[str]:
+    """Remove '  key: ...' plus any multi-line continuation lines that follow it."""
+    out: list[str] = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        ln = lines[i]
+        m = FIELD_LINE_RE.match(ln)
+        if m is not None and m.group(1) == key:
+            i += 1
+            while (
+                i < n
+                and not FIELD_LINE_RE.match(lines[i])
+                and not ID_LINE_RE.match(lines[i])
+                and lines[i].startswith((" ", "\t"))
+            ):
+                i += 1
+            continue
+        out.append(ln)
+        i += 1
+    return out
+
+
 def build_new_block(
     block: list[str],
     fid: str,
@@ -122,25 +145,16 @@ def build_new_block(
     if status_i is None:
         raise SystemExit(f"FAIL: {fid} has no status field")
 
-    out: list[str] = []
-    for ln in block:
-        m = FIELD_LINE_RE.match(ln)
-        if m is not None and m.group(1) in clear:
-            continue
-        out.append(ln)
+    out = list(block)
+    for key in clear:
+        out = _remove_field(out, key)
 
     idx2 = field_indices(out)
     status_i = idx2["status"]
     out[status_i] = f"  status: {new_status}\n"
 
     for k in add:
-        kept: list[str] = []
-        for ln in out:
-            m = FIELD_LINE_RE.match(ln)
-            if m is not None and m.group(1) == k:
-                continue
-            kept.append(ln)
-        out = kept
+        out = _remove_field(out, k)
 
     idx3 = field_indices(out)
     status_i = idx3["status"]
