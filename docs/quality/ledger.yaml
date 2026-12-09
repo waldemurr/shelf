@@ -265,9 +265,25 @@ findings:
     Regression test: backend/tests/test_subagent_crawl.py::test_every_topic_has_an_arq_job_mapping'
   status: fix-proposed
   fix_commit: da0a482
-  test: 'backend/tests/test_subagent_crawl.py::test_every_topic_has_an_arq_job_mapping'
+  test: backend/tests/test_subagent_crawl.py::test_every_topic_has_an_arq_job_mapping
   found_by: r6b-live-20261208
   found_at: 2026-12-08
+
+- id: Q-014
+  module: backend/app/ai/agent.py
+  severity: high
+  kind: bug
+  title: POST /agent/ask returns HTTP 500 when a tool result carries a Decimal (Numeric column)
+  evidence: 'Live repro (pre-fix, api container): registered repro-decimal@test.ru, POST /agent/ask {"query":
+    "где купить сахар Гомель оптом?"} -> HTTP 500. Traceback: TypeError: Object of type Decimal is not
+    JSON serializable at backend/app/ai/agent.py:519 in _run_native — json.dumps(result) on the search_suppliers
+    tool message; price_value/rating/data_completeness are Numeric columns -> Decimal. Regression test
+    (fails on pre-fix code with the same TypeError): backend/tests/test_agent_json.py::test_agent_ask_search_with_decimal_price_returns_200'
+  status: fix-proposed
+  fix_commit: 8816407
+  test: 'backend/tests/test_agent_json.py::test_agent_ask_search_with_decimal_price_returns_200'
+  found_by: fixer-20261209
+  found_at: 2026-12-09
 
 hypotheses:
 - module: backend/app/workers/discovery.py
