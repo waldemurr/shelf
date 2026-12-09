@@ -33,20 +33,42 @@ def _postgres_available() -> bool:
         return False
 
 
+def _vector_available() -> bool:
+    """The suppliers table carries a vector(1024) column (Q-016), so the
+    scratch database needs the pgvector extension. Without it (plain postgres
+    image), DB-backed tests skip the same way they do without postgres."""
+    try:
+        with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
+            admin.execute("CREATE EXTENSION IF NOT EXISTS vector")
+        return True
+    except Exception:
+        print(
+            "WARNING: pgvector extension unavailable; DB-backed tests will skip "
+            "(run the pgvector/pgvector:pg18 image)"
+        )
+        return False
+
+
 HAVE_POSTGRES = _postgres_available()
+HAVE_VECTOR = _vector_available() if HAVE_POSTGRES else False
 
 
 @pytest.fixture()
 async def db_engine():
     if not HAVE_POSTGRES:
         pytest.skip("postgres not available for DB-backed tests")
-    # scratch database: (re)create it from the main one if missing
+    if not HAVE_VECTOR:
+        pytest.skip("pgvector extension not available for DB-backed tests")
+    # scratch database: (re)create it from the main one if missing;
+    # extensions are per-database, so vector goes onto the scratch DB itself
     with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
         exists = admin.execute(
             "select 1 from pg_database where datname = 'shelfsense_test'"
         ).fetchone()
         if not exists:
             admin.execute("create database shelfsense_test")
+    with psycopg.connect(ADMIN_DSN, dbname="shelfsense_test", autocommit=True) as scratch:
+        scratch.execute("CREATE EXTENSION IF NOT EXISTS vector")
     engine = create_async_engine(TEST_DB_URL)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import uuid
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user_optional
@@ -17,7 +16,7 @@ from app.db.models import (
     SupplierLocation,
 )
 from app.db.session import get_db
-from app.workers.pipeline import resolve_category_terms
+from app.services.search import backend as search_backend
 
 router = APIRouter(prefix="/suppliers", tags=["suppliers"])
 
@@ -62,50 +61,14 @@ async def list_suppliers(
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user_optional),
 ):
-    stmt = select(Supplier)
-    rank_matched = None
-    if category:
-        # R2: match on names AND synonyms (the same mapping the extractor uses)
-        cat_ids = await resolve_category_terms(db, [category])
-        matched = select(SupplierCategory.supplier_id).where(
-            SupplierCategory.category_id.in_(cat_ids or [uuid.UUID(int=0)])
-        )
-        if q:
-            # R2 product rule: a supplier is kept even when only some of its
-            # categories match the query — matching ones rank first, nobody
-            # is filtered out (the point is to never re-search a supplier).
-            rank_matched = matched
-        else:
-            # category-only browse stays an explicit filter.
-            stmt = stmt.where(Supplier.id.in_(matched))
-    if q:
-        like = f"%{q}%"
-        stmt = stmt.where(or_(Supplier.name.ilike(like), Supplier.description.ilike(like)))
-    if region:
-        # R1: a region matches the supplier HQ *or* any branch location; branch
-        # cities count too (real data puts "Сочи" in city, not region)
-        branch_hit = select(SupplierLocation.supplier_id).where(
-            or_(SupplierLocation.region == region, SupplierLocation.city == region)
-        )
-        stmt = stmt.where(
-            or_(
-                Supplier.region == region,
-                Supplier.city == region,
-                Supplier.id.in_(branch_hit),
-            )
-        )
-
-    order = []
-    if rank_matched is not None:
-        order.append(case((Supplier.id.in_(rank_matched), 0), else_=1))
-    order += [Supplier.data_completeness.desc().nullslast(), Supplier.created_at.desc()]
-
-    total = (await db.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
-    rows = (
-        (await db.execute(stmt.order_by(*order).offset((page - 1) * page_size).limit(page_size)))
-        .scalars()
-        .all()
+    # Q-016: the search contract (lexical + semantic arms, RRF fusion, score
+    # from category match/completeness/price, filters preserved) lives in
+    # services.search; this endpoint only records the event and shapes cards.
+    outcome = await search_backend.search(
+        db, q=q, category=category, region=region, page=page, page_size=page_size
     )
+    rows = outcome.suppliers
+    total = outcome.total
 
     db.add(
         SearchEvent(
@@ -117,7 +80,14 @@ async def list_suppliers(
     )
     await db.commit()
 
-    return {"total": total, "page": page, "items": await _cards(db, list(rows))}
+    return {
+        "total": total,
+        "page": page,
+        # observability: which arm served the query (hybrid degrades to lexical
+        # silently when the embedder is down)
+        "search_mode": outcome.mode,
+        "items": await _cards(db, list(rows)),
+    }
 
 
 def _card(s: Supplier) -> dict:

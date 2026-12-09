@@ -3,9 +3,11 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
+from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    Computed,
     DateTime,
     ForeignKey,
     Identity,
@@ -17,6 +19,17 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, BYTEA, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+from sqlalchemy.types import UserDefinedType
+
+
+class TSVector(UserDefinedType):
+    """Postgres tsvector — generated column (suppliers.search_text, Q-016);
+    the ORM only reads/filters it, writes are the database's job."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **kw) -> str:
+        return "TSVECTOR"
 
 
 class Base(DeclarativeBase):
@@ -54,6 +67,17 @@ class Supplier(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Q-016 hybrid search: lexical arm = name/description tsvector (russian,
+    # generated — see migration), semantic arm = bge-m3 embedding (1024 dims).
+    # Both are NULL-safe: rows without embeddings still rank in the lexical arm.
+    search_text: Mapped[str | None] = mapped_column(
+        TSVector,
+        Computed(
+            "to_tsvector('russian', coalesce(name, '') || ' ' || coalesce(description, ''))",
+            persisted=True,
+        ),
+    )
+    embedding: Mapped[list[float] | None] = mapped_column(VECTOR(1024), nullable=True)
 
     contacts = relationship(
         "SupplierContact", back_populates="supplier", cascade="all, delete-orphan"

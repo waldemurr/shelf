@@ -1,6 +1,8 @@
 services:
   postgres:
-    image: postgres:18-alpine
+    # pgvector build: same postgres 18 + the vector extension (Q-016 semantic
+    # search). Plain postgres:18-alpine cannot CREATE EXTENSION vector.
+    image: pgvector/pgvector:pg18
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-shelfsense}
       POSTGRES_USER: ${POSTGRES_USER:-shelfsense}

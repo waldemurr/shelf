@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from datetime import UTC, datetime
@@ -15,6 +16,8 @@ from app.db.models import (
     SupplierContact,
     SupplierLocation,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _norm(name: str) -> str:
@@ -406,6 +409,16 @@ async def upsert_supplier_from_extraction(
         db.add(SupplierCategory(supplier_id=existing.id, category_id=cat.id))
     if unmapped:
         existing.meta = {**(existing.meta or {}), "unmapped_categories": sorted(set(unmapped))}
+
+    # Q-016: embed the card for hybrid search in the same transaction. The
+    # hook no-ops when SEMANTIC_SEARCH_ENABLED is off and NEVER raises — an
+    # embedder outage leaves the card lexical instead of failing the crawl.
+    try:
+        from app.services.search import maybe_embed_supplier
+
+        await maybe_embed_supplier(db, existing)
+    except Exception as e:  # even a non-Embedder bug must not break ingestion
+        logger.warning("pipeline: supplier embedding hook failed (ignored): %s", e)
 
     return existing
 
