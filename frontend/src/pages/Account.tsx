@@ -73,11 +73,36 @@ function LlmKeySection() {
   const input = "border rounded px-2 py-1 text-sm bg-white";
   return (
     <div className="card space-y-3 p-5">
-      <h2 className="font-semibold">{t("account.byo.title")}</h2>
-      {/* Scope warning: the user's key covers every pipeline stage. */}
-      <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">
-        ⚠ {t("account.byo.warning")}
-      </p>
+      <div className="flex items-center gap-1.5">
+        <h2 className="font-semibold">{t("account.byo.title")}</h2>
+        {/* Scope note as a hover/focus tooltip instead of a jargon badge. */}
+        <span
+          className="group relative inline-flex cursor-help text-slate-400 hover:text-amber-600"
+          tabIndex={0}
+          aria-label={t("account.byo.warning")}
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            className="h-4 w-4"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              fillRule="evenodd"
+              d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z"
+              clipRule="evenodd"
+            />
+          </svg>
+          <span
+            role="tooltip"
+            className="pointer-events-none absolute left-0 top-full z-10 mt-2 w-72 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 opacity-0 shadow-md transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
+          >
+            {t("account.byo.warning")}
+          </span>
+        </span>
+      </div>
       {cfg && (
         <div className="text-sm text-slate-600">
           <span className="text-slate-400">{t("account.byo.current")}: </span>

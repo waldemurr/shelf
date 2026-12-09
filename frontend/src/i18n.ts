@@ -142,7 +142,7 @@ const ru = {
     byo: {
       title: "Свой LLM-ключ",
       warning:
-        "Ваш ключ используется для всех стадий (discovery, enrichment, rationale, agent). Лимиты и стоимость — на вас.",
+        "Все ИИ-запросы — поиск поставщиков, заполнение их карточек, объяснения выбора и ИИ-ассистент — идут через ваш ключ и оплачиваются с вашего баланса. Задайте лимит токенов ниже, чтобы не потратить лишнее.",
       current: "Текущий",
       keyLast4: "ключ",
       monthUsed: "токенов за месяц: {{used}}",
@@ -297,7 +297,7 @@ const en = {
     byo: {
       title: "Your own LLM key",
       warning:
-        "Your key is used for every stage (discovery, enrichment, rationale, agent). Limits and cost are on you.",
+        "All AI requests — supplier search, card enrichment, explanations and the AI assistant — run through your key and are billed to your balance. Set a token limit below to avoid surprises.",
       current: "Current",
       keyLast4: "key",
       monthUsed: "tokens this month: {{used}}",
