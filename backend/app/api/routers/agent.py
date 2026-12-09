@@ -11,7 +11,7 @@ from app.ai.agent import DiscoveryRateLimited, run_agent
 from app.ai.client import LLMError, llm
 from app.ai.resolver import BYOBudgetExceeded, month_tokens_used, resolve_client, touch_last_used
 from app.api.deps import get_current_user
-from app.api.routers.agent_history import persist_exchange
+from app.api.routers.agent_history import last_pending_proposal, load_history, persist_exchange
 from app.core.config import settings
 from app.db.models import User
 from app.db.session import get_db
@@ -63,10 +63,24 @@ async def ask(
                     f"Месячный лимит токенов исчерпан ({used}/{config.monthly_token_budget}). "
                     "Агент работает на системном ключе."
                 )
+    # Q-015: conversation memory. With a session_id, the recent turns are
+    # replayed into the LLM context and a bare confirm_discovery=true is
+    # resolved against the proposal persisted in that session. A history
+    # hiccup degrades to no history — the ask itself must never 500 (R10).
+    history: list[dict[str, str]] = []
+    proposal: dict | None = None
+    if body.session_id is not None:
+        try:
+            history = await load_history(db, user.id, body.session_id)
+            if body.confirm_discovery:
+                proposal = await last_pending_proposal(db, body.session_id)
+        except Exception as e:
+            logger.warning("agent: failed to load history for session %s: %s", body.session_id, e)
+            history, proposal = [], None
     try:
         result = await run_agent(
             db, body.query, confirm_discovery=body.confirm_discovery, user_id=str(user.id),
-            client=client,
+            client=client, history=history, proposal=proposal,
         )
     except DiscoveryRateLimited as e:
         raise HTTPException(

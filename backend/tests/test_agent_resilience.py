@@ -320,7 +320,8 @@ async def test_ask_falls_back_to_system_client_when_byo_resolver_crashes(monkeyp
     async def exploding_resolve(db, user_id, task="agent"):
         raise RuntimeError("fernet exploded")
 
-    async def fake_run_agent(db, query, confirm_discovery=False, user_id=None, client=None):
+    async def fake_run_agent(db, query, confirm_discovery=False, user_id=None, client=None,
+                             history=None, proposal=None):
         seen["client"] = client
         return agent._unified("answer", {}, {"answer": "ок"}, "", "native")
 

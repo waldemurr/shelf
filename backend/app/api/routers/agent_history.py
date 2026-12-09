@@ -21,6 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.db.models import AgentFolder, AgentMessage, AgentSession, User
 from app.db.session import get_db
 
@@ -317,6 +318,121 @@ async def list_messages(
 
 
 # ---- persistence from /agent/ask --------------------------------------------------
+
+
+def contract_display_text(contract: dict[str, Any]) -> str:
+    """Backend mirror of the frontend `responseText` (frontend/src/pages/Ask.tsx):
+    the unified contract -> short user-facing text. Used to project persisted
+    assistant messages (stored verbatim as contract JSON) into compact chat
+    history for the LLM (Q-015) — never raw tool JSON."""
+    action = contract.get("action")
+    result = contract.get("result")
+    result = result if isinstance(result, dict) else {}
+    rationale = str(contract.get("rationale") or "")
+    if action == "propose_discovery":
+        region = result.get("region")
+        return (
+            f"{rationale}\n\nЗапустить поиск новых поставщиков"
+            f"{f' ({region})' if region else ''}? Подтвердите, и я начну."
+        )
+    if action == "start_discovery":
+        run_id = result.get("run_id")
+        if run_id:
+            return (
+                f"Поиск запущен (run_id {run_id}). "
+                "Проверить статус можно на странице «Найти новых»."
+            )
+        # mirrors Ask.tsx: no run_id -> falls through to the default rendering
+    if action == "get_discovery_status":
+        return (
+            f"Статус поиска: {result.get('status') or '?'}, "
+            f"новых источников: {result.get('sources_new') or 0}, "
+            f"уже в базе: {result.get('sources_existing') or 0}."
+        )
+    if action == "search":
+        count = result.get("count")
+        if count:
+            return f"Найдено поставщиков в базе: {count}. {rationale}"
+        return f"В базе меньше {count or 0} подходящих поставщиков. {rationale}"
+    answer = result.get("answer")
+    return str(answer) if answer else (rationale or "—")
+
+
+def history_message_text(m: AgentMessage) -> str:
+    """One persisted AgentMessage -> its chat text (user input or the
+    display-text projection of the assistant contract)."""
+    if m.role == "user":
+        content = m.content if isinstance(m.content, dict) else {}
+        return str(content.get("text") or "").strip()
+    content = m.content if isinstance(m.content, dict) else {}
+    return contract_display_text(content).strip()
+
+
+async def load_history(
+    db: AsyncSession, user_id: uuid.UUID, session_id: uuid.UUID
+) -> list[dict[str, str]]:
+    """Recent turns of the session as compact chat messages for the LLM (Q-015).
+
+    Oldest-first, bounded by AGENT_HISTORY_MAX_MESSAGES and per-message char
+    cap. A session that does not exist or belongs to another user yields an
+    EMPTY list (never an error): history enrichment must not 500 the ask and
+    must not leak another user's conversation. persist_exchange still enforces
+    the 403 on write.
+    """
+    session = await db.get(AgentSession, session_id)
+    if session is None or session.user_id != user_id:
+        return []
+    rows = (
+        (
+            await db.execute(
+                select(AgentMessage)
+                .where(AgentMessage.session_id == session_id)
+                .order_by(AgentMessage.seq.desc())
+                .limit(settings.AGENT_HISTORY_MAX_MESSAGES)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    messages: list[dict[str, str]] = []
+    for m in reversed(rows):  # chronological order for the model
+        text = history_message_text(m)[: settings.AGENT_HISTORY_MAX_MESSAGE_CHARS]
+        if text:
+            messages.append({"role": m.role, "content": text})
+    return messages
+
+
+async def last_pending_proposal(db: AsyncSession, session_id: uuid.UUID) -> dict[str, Any] | None:
+    """The most recent discovery proposal in the session (Q-015).
+
+    The frontend confirms with a bare confirm_discovery=true, so the ACTUAL
+    query/region must be recovered from storage: the proposal was persisted as
+    an assistant message (action=propose_discovery, result_ref
+    kind=discovery_proposal). Returns {"query", "region"} or None."""
+    row = (
+        (
+            await db.execute(
+                select(AgentMessage)
+                .where(
+                    AgentMessage.session_id == session_id,
+                    AgentMessage.action == "propose_discovery",
+                )
+                .order_by(AgentMessage.seq.desc())
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if row is None:
+        return None
+    ref = row.result_ref if isinstance(row.result_ref, dict) else {}
+    content = row.content if isinstance(row.content, dict) else {}
+    result = content.get("result") if isinstance(content.get("result"), dict) else {}
+    query = str(result.get("query") or ref.get("query") or "").strip()
+    if not query:
+        return None
+    return {"query": query, "region": result.get("region") or ref.get("region")}
 
 
 def result_ref(contract: dict[str, Any]) -> dict[str, Any] | None:

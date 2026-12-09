@@ -24,7 +24,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.client import LLMError, current_usage, llm
@@ -188,12 +188,28 @@ class DiscoveryRateLimited(Exception):
         super().__init__(f"discovery cooldown: retry in {retry_after}s")
 
 
-async def _extract_filters(db_query: str, region: str | None, *, client=None) -> dict[str, Any]:
+async def _extract_filters(
+    db_query: str,
+    region: str | None,
+    *,
+    client=None,
+    history: list[dict[str, str]] | None = None,
+) -> dict[str, Any]:
     """LLM-extracted structured filters for the user's ask, cached in Redis for
-    AGENT_FILTERS_CACHE_TTL_SECONDS (a cache hit skips the LLM call entirely)."""
+    AGENT_FILTERS_CACHE_TTL_SECONDS (a cache hit skips the LLM call entirely).
+
+    `history` (Q-015) gives the extractor the recent user turns so short
+    follow-ups ("запускай", "да") resolve to the query under discussion instead
+    of garbage filters. The cache key includes a digest of those turns: the
+    same bare "да" must extract differently per conversation.
+    """
+    history = history or []
+    hist_key = hashlib.sha1(
+        "|".join(h.get("content", "") for h in history if h.get("role") == "user").encode()
+    ).hexdigest()[:12]
     normalized = " ".join(db_query.lower().split())
     key = FILTERS_CACHE_KEY.format(
-        sha1=hashlib.sha1(f"{normalized}|{region or ''}".encode()).hexdigest()
+        sha1=hashlib.sha1(f"{normalized}|{region or ''}|{hist_key}".encode()).hexdigest()
     )
     try:
         redis = await queue.redis_client()
@@ -207,16 +223,27 @@ async def _extract_filters(db_query: str, region: str | None, *, client=None) ->
         except ValueError:
             pass
 
+    user_content = db_query
+    recent_user_turns = [h.get("content", "") for h in history if h.get("role") == "user"][-3:]
+    if recent_user_turns:
+        user_content = (
+            "Conversation so far:\n"
+            + "\n".join(f"- {t}" for t in recent_user_turns)
+            + f"\n\nCurrent question: {db_query}"
+        )
+
     filters: dict[str, Any] = {"q": db_query, "category": None, "region": region}
     try:
         result = await (client or llm).chat_json(
             "agent",
             "Extract structured search filters from a purchasing manager's question about "
-            "food suppliers. Return STRICT JSON: "
+            "food suppliers. The latest conversation turns may be shown above the current "
+            "question: resolve short follow-up replies (да, запускай) against them instead "
+            "of answering with the bare reply. Return STRICT JSON: "
             '{"q": "cleaned free-text query", "category": "product category or null", '
-            '"region": "RU"|"BY"|"KZ"|city|null}. Use only regions/products the user named; '
-            "never invent values.",
-            db_query,
+            '"region": "RU"|"BY"|"KZ"|city|null}. Use only regions/products named in the '
+            "conversation; never invent values.",
+            user_content,
             max_tokens=200,
             strict=True,  # R10: one harsher retry, then LLMError -> raw-query filters
         )
@@ -288,25 +315,14 @@ async def _exec_tool(
 ) -> dict[str, Any]:
     """Read-only tool execution (discovery start is consent-gated)."""
     if name == "search_suppliers":
+        from app.services.search import search_suppliers as _search_suppliers
+
         q = (args.get("query") or "").strip()
         limit = min(int(args.get("limit") or 5), 20)
-        like = f"%{q}%"
-        rows = (
-            (
-                await db.execute(
-                    select(Supplier)
-                    .where(
-                        or_(
-                            Supplier.name.ilike(like),
-                            Supplier.description.ilike(like),
-                        )
-                    )
-                    .limit(limit)
-                )
-            )
-            .scalars()
-            .all()
-        )
+        # Q-016: hybrid lexical+semantic search behind the same degradation
+        # contract — the embedder being down collapses to the lexical arm and
+        # the tool never fails on it.
+        rows = await _search_suppliers(db, q, limit)
         return {"suppliers": [_supplier_card(s) for s in rows], "count": len(rows)}
     if name == "get_supplier":
         s = None
@@ -481,11 +497,24 @@ async def run_agent(
     confirm_discovery: bool = False,
     user_id: str | None = None,
     client=None,
+    history: list[dict[str, str]] | None = None,
+    proposal: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Answer a user query; always returns the unified output contract.
 
     `client` (R4) lets a user-owned request run on their own LLM config;
     defaults to the system singleton.
+
+    `history` (Q-015): prior turns of the session (oldest-first, already
+    projected to compact display text by the router) replayed between the
+    system prompt and the current query in BOTH tool modes, so follow-ups like
+    "запускай" are understood without re-stating the request.
+
+    `proposal` (Q-015): the pending discovery proposal recovered by the router
+    from session storage when confirm_discovery=true; its ACTUAL query/region
+    are injected into the system prompt so the confirm loop starts the run
+    instead of asking for the query again. With it, filters come straight from
+    the proposal — no filter-extraction call on a bare "да".
 
     R10 resilience: any LLM/parse/DB hiccup degrades to the fallback contract
     (action=search, empty items, user-facing rationale) instead of a 500. Only
@@ -493,6 +522,7 @@ async def run_agent(
     can show the cooldown. The whole path is bounded by AGENT_LLM_TIMEOUT_SECONDS.
     """
     client = client or llm
+    history = _sanitize_history(history)
     cid = uuid.uuid4().hex[:8]
     started = time.monotonic()
     try:
@@ -505,9 +535,27 @@ async def run_agent(
     try:
         if caps is None or not caps.reachable:
             raise LLMError(f"LLM provider unreachable: {caps.detail if caps else 'probe failed'}")
-        filters = await _extract_filters(query, None, client=client)
+        if confirm_discovery and proposal and proposal.get("query"):
+            # Q-015: a confirmed proposal IS the filter context — a bare "да"
+            # must not run through query extraction and produce garbage.
+            filters = {
+                "q": str(proposal["query"]),
+                "category": None,
+                "region": proposal.get("region"),
+            }
+        else:
+            filters = await _extract_filters(query, None, client=client, history=history)
         if caps.tools:
-            runner = _run_native(db, query, filters, confirm_discovery, user_id, client=client)
+            runner = _run_native(
+                db,
+                query,
+                filters,
+                confirm_discovery,
+                user_id,
+                client=client,
+                history=history,
+                proposal=proposal,
+            )
         else:
             runner = _run_fallback(
                 db,
@@ -517,6 +565,8 @@ async def run_agent(
                 user_id,
                 "provider does not support function calling",
                 client=client,
+                history=history,
+                proposal=proposal,
             )
         return await asyncio.wait_for(runner, timeout=settings.AGENT_LLM_TIMEOUT_SECONDS)
     except DiscoveryRateLimited:
@@ -535,6 +585,41 @@ async def run_agent(
         return _agent_error_contract(filters, mode, type(e).__name__, _R10_GENERIC_RU, cid, exc=e)
 
 
+def _sanitize_history(history: list[dict[str, str]] | None) -> list[dict[str, str]]:
+    """Defensive pass over router-supplied history (Q-015): keep only well-formed
+    user/assistant text entries, drop empties. A malformed entry must never
+    crash the ask (R10)."""
+    out: list[dict[str, str]] = []
+    for h in history or []:
+        if not isinstance(h, dict):
+            continue
+        role = h.get("role")
+        content = h.get("content")
+        if role not in {"user", "assistant"} or not isinstance(content, str) or not content.strip():
+            continue
+        out.append({"role": role, "content": content})
+    return out
+
+
+def _proposal_note(proposal: dict[str, Any] | None) -> str:
+    """System-prompt injection for a confirmed run (Q-015): carries the ACTUAL
+    query/region recovered from session storage, so the model does not have to
+    re-ask for the request it just proposed."""
+    if not (proposal and proposal.get("query")):
+        return (
+            "\n\nThe user has APPROVED the discovery run you proposed earlier. "
+            "Call start_discovery now with confirmed=true using the same query, "
+            "then report the run_id."
+        )
+    region = proposal.get("region")
+    return (
+        "\n\nThe user has APPROVED the discovery run you proposed earlier. "
+        f"Call start_discovery NOW with confirmed=true, query={proposal['query']}"
+        + (f", region={region}" if region else "")
+        + ". Do NOT ask for the query again; start the run immediately, then report the run_id."
+    )
+
+
 async def _run_native(
     db: AsyncSession,
     query: str,
@@ -542,19 +627,21 @@ async def _run_native(
     confirm_discovery: bool,
     user_id: str | None,
     client=None,
+    history: list[dict[str, str]] | None = None,
+    proposal: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     mode = "native"
     system = SYSTEM
     if confirm_discovery:
         # The frontend passed the consent flag for a previously proposed run;
-        # tell the model so it does not re-propose forever.
-        system += (
-            "\n\nThe user has APPROVED the discovery run you proposed earlier. "
-            "Call start_discovery now with confirmed=true using the same query, "
-            "then report the run_id."
-        )
+        # Q-015: inject the ACTUAL proposal query/region recovered from session
+        # storage so the confirm loop starts the run instead of re-asking.
+        system += _proposal_note(proposal)
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": system},
+        # Q-015: conversation memory — prior turns sit between the system
+        # prompt and the current query.
+        *(history or []),
         {"role": "user", "content": query},
     ]
     model = settings.LLM_MODEL_AGENT or settings.LLM_MODEL
@@ -656,20 +743,27 @@ async def _run_fallback(
     user_id: str | None,
     tools_unavailable_reason: str,
     client=None,
+    history: list[dict[str, str]] | None = None,
+    proposal: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     mode = "json_fallback"
     fallback_system = FALLBACK_SYSTEM
     if confirm_discovery:
-        fallback_system += (
-            "\n\nThe user has APPROVED the discovery run you proposed "
-            "earlier: emit action=start_discovery with the same params now."
-        )
+        fallback_system += _proposal_note(proposal)
     # R10: strict=True — one harsher "ONLY JSON" retry, then LLMOutputError,
     # which the except below turns into the degraded contract (never a 500).
+    # Q-015: history goes between system and user so json_fallback mode keeps
+    # conversation context too; passed only when non-empty (legacy callers of
+    # chat_json keep their exact call shape).
     try:
-        result = await (client or llm).chat_json(
-            "agent", fallback_system, query, max_tokens=512, strict=True
-        )
+        if history:
+            result = await (client or llm).chat_json(
+                "agent", fallback_system, query, max_tokens=512, strict=True, history=history
+            )
+        else:
+            result = await (client or llm).chat_json(
+                "agent", fallback_system, query, max_tokens=512, strict=True
+            )
         if not result.ok:  # unreachable with strict=True; defensive
             raise LLMError(f"agent fallback produced no usable JSON: {result.error}")
         decision = result.data
@@ -677,6 +771,14 @@ async def _run_fallback(
         params = decision.get("params") or {}
         if not isinstance(params, dict):
             params = {}
+        if action == "start_discovery" and confirm_discovery and proposal:
+            # Q-015: the model was told the approved proposal in the system
+            # prompt; backfill missing params from it so the run never starts
+            # with an empty query.
+            if not params.get("query"):
+                params["query"] = proposal.get("query")
+            if proposal.get("region") and not params.get("region"):
+                params["region"] = proposal.get("region")
         answer = decision.get("answer") or ""
         rationale = decision.get("rationale") or ""
 

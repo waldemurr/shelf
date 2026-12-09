@@ -399,6 +399,7 @@ class LLMClient:
         schema: dict[str, Any] | None = None,
         max_tokens: int = 1024,
         strict: bool = False,
+        history: list[dict[str, Any]] | None = None,
     ) -> JSONResult:
         """Structured output with graceful degradation; never raises on bad output.
 
@@ -407,8 +408,12 @@ class LLMClient:
         returning ok=False. Used by the agent path so run_agent can catch the
         typed error and return the fallback contract. The default (strict=False)
         keeps the legacy JSONResult contract for pipeline tasks.
+
+        history (Q-015): prior chat turns replayed between the system prompt and
+        the current user message, so json_fallback mode keeps conversation
+        context too. Callers pass it only when non-empty.
         """
-        result = await self._chat_json_once(task, system, user, schema, max_tokens)
+        result = await self._chat_json_once(task, system, user, schema, max_tokens, history)
         if result.ok or not strict:
             return result
         reminder = (
@@ -416,7 +421,7 @@ class LLMClient:
             "JSON object and nothing else — no markdown fences, no prose, no comments."
         )
         result = await self._chat_json_once(
-            task, system + reminder, user + reminder, schema, max_tokens
+            task, system + reminder, user + reminder, schema, max_tokens, history
         )
         if result.ok:
             return result
@@ -432,6 +437,7 @@ class LLMClient:
         user: str,
         schema: dict[str, Any] | None,
         max_tokens: int,
+        history: list[dict[str, Any]] | None = None,
     ) -> JSONResult:
         """One chat_json attempt (mode resolution + call + parse). Never raises
         on bad model output; transport/HTTP errors return ok=False."""
@@ -460,7 +466,11 @@ class LLMClient:
             }
             try:
                 msg = await self.chat(
-                    [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                    [
+                        {"role": "system", "content": system},
+                        *(history or []),
+                        {"role": "user", "content": user},
+                    ],
                     model,
                     task=task,
                     temperature=0.1,
@@ -482,6 +492,7 @@ class LLMClient:
 
         messages = [
             {"role": "system", "content": system + instruction},
+            *(history or []),
             {"role": "user", "content": user},
         ]
         try:

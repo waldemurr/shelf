@@ -95,6 +95,14 @@ class Settings(BaseSettings):
     # loop + summary). Exceeding it returns the fallback contract (HTTP 200)
     # with a "model did not answer in time" rationale — never a 500.
     AGENT_LLM_TIMEOUT_SECONDS: int = 120
+    # Q-015: conversation memory. When /agent/ask gets a session_id, the last
+    # AGENT_HISTORY_MAX_MESSAGES persisted turns (user + assistant, display-text
+    # projection, see agent_history.contract_display_text) are replayed into the
+    # LLM context between the system prompt and the current query. Each entry is
+    # also truncated to AGENT_HISTORY_MAX_MESSAGE_CHARS so a giant search result
+    # can never blow the context window.
+    AGENT_HISTORY_MAX_MESSAGES: int = 16
+    AGENT_HISTORY_MAX_MESSAGE_CHARS: int = 1000
 
     # ---- Enrichment (homepage -> supplier) ----
     # Accept a corporate homepage as a partial supplier card; otherwise a
@@ -130,6 +138,20 @@ class Settings(BaseSettings):
     # cleaned-text length below which the subagent asks Camoufox for a render
     SUBAGENT_BROWSER_MIN_CHARS: int = 500
     SUBAGENT_BROWSER_CONCURRENCY: int = 2
+
+    # ---- Semantic search (Q-016): hybrid lexical + pgvector embeddings ----
+    # Embeddings come from any OpenAI-compatible /v1/embeddings endpoint; the
+    # local stack serves bge-m3 (1024 dims) via llama.cpp on host port 8007.
+    EMBEDDER_BASE_URL: str = ""  # e.g. http://host.docker.internal:8007/v1
+    EMBEDDER_API_KEY: str = ""  # llama.cpp needs none; set for hosted providers
+    EMBEDDER_MODEL: str = "/models/bge-m3-q8_0.gguf"
+    EMBEDDER_DIM: int = 1024
+    EMBEDDER_TIMEOUT_SECONDS: int = 30
+    EMBEDDER_BATCH_SIZE: int = 64  # texts per /embeddings request (backfill/hook)
+    EMBEDDER_MAX_RETRIES: int = 2
+    # Kill switch: False = pure lexical search (ILIKE + tsvector), no embedder
+    # calls at all — instant rollback without reverting code.
+    SEMANTIC_SEARCH_ENABLED: bool = False
 
     QUEUE_BACKEND: str = "redis_arq"
     QUEUE_LAG_PAUSE_THRESHOLD: int = 1000
