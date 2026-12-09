@@ -15,7 +15,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +31,22 @@ from app.queue.redis_arq import queue
 from app.queue.topics import DISCOVER_REQUESTS
 
 logger = logging.getLogger(__name__)
+
+
+def _json_default(o):
+    if isinstance(o, Decimal):
+        return float(o)
+    if isinstance(o, (datetime, date)):
+        return o.isoformat()
+    if isinstance(o, UUID):
+        return str(o)
+    raise TypeError(f"Object of type {o.__class__.__name__} is not JSON serializable")
+
+
+def to_jsonable(obj):
+    """Recursively coerce Decimal/datetime/UUID into JSON-safe types."""
+    return json.loads(json.dumps(obj, default=_json_default))
+
 
 SYSTEM = f"""You are a food-supplier discovery assistant for a purchasing manager.
 Use the provided tools to search suppliers and, when justified, propose discovery runs.
@@ -516,19 +535,24 @@ async def _run_native(
                 {
                     "role": "tool",
                     "tool_call_id": call.get("id"),
-                    "content": json.dumps(result, ensure_ascii=False)[:4000],
+                    # to_jsonable: tool results carry Postgres Numeric columns as
+                    # Decimal (price_value, rating, data_completeness); a plain
+                    # json.dumps here raised TypeError -> HTTP 500 (agent.py:519).
+                    "content": json.dumps(to_jsonable(result), ensure_ascii=False)[:4000],
                 }
             )
     if not answer:
         answer = "(tool loop exhausted without a final answer)"
 
     if started_run is not None:
-        return _unified("start_discovery", filters, started_run, rationale or answer, mode)
+        return _unified(
+            "start_discovery", filters, to_jsonable(started_run), rationale or answer, mode
+        )
     if proposal is not None:
         return _unified(
             "propose_discovery",
             filters,
-            {**proposal, "awaiting_confirmation": True},
+            to_jsonable({**proposal, "awaiting_confirmation": True}),
             rationale or proposal.get("rationale") or answer,
             mode,
         )
@@ -537,7 +561,7 @@ async def _run_native(
         if last_action == "search_suppliers"
         else ("get_discovery_status" if last_action == "get_discovery_status" else "answer"),
         filters,
-        last_result if last_result is not None else {"answer": answer},
+        to_jsonable(last_result) if last_result is not None else {"answer": answer},
         rationale or answer,
         mode,
     )
@@ -596,7 +620,11 @@ async def _run_fallback(
             )
 
     tool_name = {"search": "search_suppliers"}.get(action, action)
-    tool_result = await _exec_tool(db, tool_name, params, confirm_discovery, user_id)
+    # to_jsonable: keep the contract JSON-safe even if a tool result grows a
+    # Decimal/datetime/UUID field (search_suppliers returns Numeric columns).
+    tool_result = to_jsonable(
+        await _exec_tool(db, tool_name, params, confirm_discovery, user_id)
+    )
     if action == "propose_discovery":
         tool_result = {**tool_result, "awaiting_confirmation": True}
         return _unified(
