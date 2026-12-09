@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.agent import DiscoveryRateLimited, run_agent
-from app.ai.client import LLMError
+from app.ai.client import LLMError, llm
 from app.ai.resolver import BYOBudgetExceeded, month_tokens_used, resolve_client, touch_last_used
 from app.api.deps import get_current_user
 from app.core.config import settings
 from app.db.models import User
 from app.db.session import get_db
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
@@ -32,7 +36,19 @@ async def ask(
     # a config whose budget is exhausted falls back to the system key and the
     # response carries a warning so the UI can show it.
     byo_warning: str | None = None
-    client, config = await resolve_client(db, user.id, task="agent")
+    # R10: a broken user-owned config (undecryptable key, bad base_url) must
+    # not 500 the ask — warn and use the system client. Only for agent calls:
+    # discovery/enrichment keep failing loudly (they surface run errors).
+    try:
+        client, config = await resolve_client(db, user.id, task="agent")
+    except Exception as e:
+        logger.warning(
+            "byo: resolve failed for user %s (%s: %s); agent falls back to the system client",
+            user.id,
+            type(e).__name__,
+            e,
+        )
+        client, config = llm, None
     if config is not None:
         await touch_last_used(db, config)
         if config.monthly_token_budget:
@@ -56,7 +72,7 @@ async def ask(
                 "retry_after_seconds": e.retry_after,
             },
         ) from e
-    except LLMError as e:
+    except LLMError as e:  # defensive: run_agent degrades internally (R10)
         raise HTTPException(status_code=502, detail=str(e)) from e
     except BYOBudgetExceeded as e:  # defensive: resolve_client pre-checks
         raise HTTPException(status_code=402, detail=str(e)) from e

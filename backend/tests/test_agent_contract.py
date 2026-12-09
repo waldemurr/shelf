@@ -72,7 +72,7 @@ def agent_env(monkeypatch):
 def no_llm(monkeypatch):
     """Filter extraction stubbed at the client level."""
 
-    async def fake_chat_json(task, system, user, schema=None, max_tokens=200):
+    async def fake_chat_json(task, system, user, schema=None, max_tokens=200, strict=False):
         return JSONResult(
             ok=True, data={"q": user, "category": None, "region": None}, mode="json_object"
         )
@@ -218,7 +218,7 @@ async def test_fallback_mode_same_unified_shape(monkeypatch, agent_env, no_llm):
     """Forced json_fallback mode produces the same top-level contract."""
     patch_caps(monkeypatch, tools=False)
 
-    async def fake_chat_json(task, system, user, schema=None, max_tokens=512):
+    async def fake_chat_json(task, system, user, schema=None, max_tokens=512, strict=False):
         if "Extract structured search filters" in system:  # filter extraction call
             return JSONResult(
                 ok=True, data={"q": user, "category": None, "region": None}, mode="json_object"
@@ -256,7 +256,7 @@ async def test_fallback_start_without_confirm_degrades_to_proposal(monkeypatch, 
     patch_caps(monkeypatch, tools=False)
     _, enqueued = agent_env
 
-    async def fake_chat_json(task, system, user, schema=None, max_tokens=512):
+    async def fake_chat_json(task, system, user, schema=None, max_tokens=512, strict=False):
         return JSONResult(
             ok=True,
             data={
@@ -281,7 +281,7 @@ async def test_filters_cache_hit_skips_llm(monkeypatch, agent_env):
     redis, _ = agent_env
     calls = []
 
-    async def fake_chat_json(task, system, user, schema=None, max_tokens=200):
+    async def fake_chat_json(task, system, user, schema=None, max_tokens=200, strict=False):
         calls.append(user)
         return JSONResult(
             ok=True, data={"q": user, "category": None, "region": None}, mode="json_object"

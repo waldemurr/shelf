@@ -120,6 +120,12 @@ class LLMMalformedResponseError(LLMError):
     """Response was not valid OpenAI Chat Completions shape."""
 
 
+class LLMOutputError(LLMError):
+    """The model replied, but not with usable JSON even after a strict retry
+    (chat_json strict=True). Callers like run_agent catch this and degrade to
+    the user-facing fallback contract instead of an HTTP 500."""
+
+
 @dataclass
 class JSONResult:
     """Outcome of a structured-output call; callers log `error` when ok is False."""
@@ -392,8 +398,43 @@ class LLMClient:
         user: str,
         schema: dict[str, Any] | None = None,
         max_tokens: int = 1024,
+        strict: bool = False,
     ) -> JSONResult:
-        """Structured output with graceful degradation; never raises on bad output."""
+        """Structured output with graceful degradation; never raises on bad output.
+
+        strict=True (R10): one parse failure gets a single retry with a harsher
+        "ONLY JSON" reminder; if that also fails, raise LLMOutputError instead of
+        returning ok=False. Used by the agent path so run_agent can catch the
+        typed error and return the fallback contract. The default (strict=False)
+        keeps the legacy JSONResult contract for pipeline tasks.
+        """
+        result = await self._chat_json_once(task, system, user, schema, max_tokens)
+        if result.ok or not strict:
+            return result
+        reminder = (
+            " Your previous reply was not valid JSON. Respond with ONLY one valid "
+            "JSON object and nothing else — no markdown fences, no prose, no comments."
+        )
+        result = await self._chat_json_once(
+            task, system + reminder, user + reminder, schema, max_tokens
+        )
+        if result.ok:
+            return result
+        raise LLMOutputError(
+            f"task={task}: unparseable JSON after strict retry (mode={result.mode}, "
+            f"error={result.error})"
+        )
+
+    async def _chat_json_once(
+        self,
+        task: str,
+        system: str,
+        user: str,
+        schema: dict[str, Any] | None,
+        max_tokens: int,
+    ) -> JSONResult:
+        """One chat_json attempt (mode resolution + call + parse). Never raises
+        on bad model output; transport/HTTP errors return ok=False."""
         self._tally_task(task)
         model = resolve_model(task)
         caps = await self.probe_capabilities()

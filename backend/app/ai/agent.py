@@ -12,9 +12,13 @@ Every response uses one unified contract regardless of tool mode:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
+import time
+import uuid
+from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -31,6 +35,16 @@ from app.queue.redis_arq import queue
 from app.queue.topics import DISCOVER_REQUESTS
 
 logger = logging.getLogger(__name__)
+
+# R10: log-only error counters for the agent path (reason -> count). Reported
+# on every failure so ops can grep agent_errors_total without a metrics stack.
+_AGENT_ERRORS: Counter[str] = Counter()
+
+# User-facing rationales for the degraded contract (never raw exception text).
+_R10_GENERIC_RU = "Не удалось обработать запрос. Попробуйте переформулировать."
+_R10_TIMEOUT_RU = (
+    "Модель не ответила вовремя. Попробуйте ещё раз или упростите запрос."
+)
 
 
 def _json_default(o):
@@ -204,6 +218,7 @@ async def _extract_filters(db_query: str, region: str | None, *, client=None) ->
             "never invent values.",
             db_query,
             max_tokens=200,
+            strict=True,  # R10: one harsher retry, then LLMError -> raw-query filters
         )
         if result.ok:
             data = result.data
@@ -437,6 +452,29 @@ def validate_tool_call(name: str, args: Any) -> list[str]:
     return problems
 
 
+def _agent_error_contract(
+    filters: dict,
+    tool_mode: str,
+    reason: str,
+    rationale: str,
+    cid: str,
+    exc: Exception | None = None,
+) -> dict[str, Any]:
+    """R10 unified contract for a failed ask: an empty search result plus a
+    user-facing rationale. `tools_unavailable_reason` carries the exception
+    CLASS NAME only — the raw message may contain internals/keys and never
+    reaches the user."""
+    _AGENT_ERRORS[reason] += 1
+    logger.error(
+        "agent[%s]: degraded to fallback contract reason=%s agent_errors_total=%s",
+        cid,
+        reason,
+        dict(_AGENT_ERRORS),
+        exc_info=exc,
+    )
+    return _unified("search", filters, {"items": []}, rationale, tool_mode, reason)
+
+
 async def run_agent(
     db: AsyncSession,
     query: str,
@@ -447,24 +485,54 @@ async def run_agent(
     """Answer a user query; always returns the unified output contract.
 
     `client` (R4) lets a user-owned request run on their own LLM config;
-    defaults to the system singleton."""
+    defaults to the system singleton.
+
+    R10 resilience: any LLM/parse/DB hiccup degrades to the fallback contract
+    (action=search, empty items, user-facing rationale) instead of a 500. Only
+    DiscoveryRateLimited propagates — the router maps it to HTTP 429 so the UI
+    can show the cooldown. The whole path is bounded by AGENT_LLM_TIMEOUT_SECONDS.
+    """
     client = client or llm
-    filters = await _extract_filters(query, None, client=client)
+    cid = uuid.uuid4().hex[:8]
+    started = time.monotonic()
     try:
         caps = await client.probe_capabilities()
-    except LLMError as e:
-        logger.error("agent: capability probe failed: %s", e)
+    except Exception as e:  # a crashing probe must not become a 500 either
+        logger.error("agent[%s]: capability probe crashed: %s", cid, e)
         caps = None
-
-    if caps is None or not caps.reachable:
-        raise LLMError("LLM provider unreachable; agent unavailable")
-
-    if caps.tools:
-        return await _run_native(db, query, filters, confirm_discovery, user_id, client=client)
-    reason = "provider does not support function calling"
-    return await _run_fallback(
-        db, query, filters, confirm_discovery, user_id, reason, client=client
-    )
+    mode = "native" if (caps is not None and caps.reachable and caps.tools) else "json_fallback"
+    filters: dict[str, Any] = {}  # preserved into the error contract once extracted
+    try:
+        if caps is None or not caps.reachable:
+            raise LLMError(f"LLM provider unreachable: {caps.detail if caps else 'probe failed'}")
+        filters = await _extract_filters(query, None, client=client)
+        if caps.tools:
+            runner = _run_native(db, query, filters, confirm_discovery, user_id, client=client)
+        else:
+            runner = _run_fallback(
+                db,
+                query,
+                filters,
+                confirm_discovery,
+                user_id,
+                "provider does not support function calling",
+                client=client,
+            )
+        return await asyncio.wait_for(runner, timeout=settings.AGENT_LLM_TIMEOUT_SECONDS)
+    except DiscoveryRateLimited:
+        raise  # consent/cooldown contract: the router turns this into HTTP 429
+    except TimeoutError:
+        logger.warning(
+            "agent[%s]: exceeded AGENT_LLM_TIMEOUT_SECONDS=%ds after %.1fs",
+            cid,
+            settings.AGENT_LLM_TIMEOUT_SECONDS,
+            time.monotonic() - started,
+        )
+        return _agent_error_contract(
+            filters, mode, "TimeoutError", _R10_TIMEOUT_RU, cid
+        )
+    except Exception as e:
+        return _agent_error_contract(filters, mode, type(e).__name__, _R10_GENERIC_RU, cid, exc=e)
 
 
 async def _run_native(
@@ -497,50 +565,63 @@ async def _run_native(
     started_run: dict | None = None
     proposal: dict | None = None
 
-    for _ in range(4):  # bounded tool loop
-        msg = await (client or llm).chat(
-            messages, model, task="agent", temperature=0.2, tools=TOOLS, tool_choice="auto"
-        )
-        calls = msg.get("tool_calls") or []
-        messages.append(msg)
-        if not calls:
-            answer = (msg.get("content") or "").strip()
-            break
-        for call in calls:
-            fn = call.get("function") or {}
-            name = fn.get("name") or ""
-            raw = fn.get("args", fn.get("arguments") or "{}")
-            parsed = raw if isinstance(raw, dict) else (extract_json(raw) or {})
-            problems = validate_tool_call(name, parsed)
-            if problems:
-                usage = current_usage()
-                if usage is not None:
-                    usage.tool_call_schema_failures += 1
-                logger.warning(
-                    "agent: invalid tool call %s (%s): %s", name, raw, "; ".join(problems)
-                )
-                result = {"error": "invalid_tool_call", "problems": problems}
-            else:
-                result = await _exec_tool(
-                    db, name, parsed if isinstance(parsed, dict) else {}, confirm_discovery, user_id
-                )
-            rationale = rationale or str(parsed.get("rationale") or "")
-            last_action = name
-            last_result = result
-            if name == "propose_discovery" and result.get("proposed"):
-                proposal = result
-            if name == "start_discovery" and result.get("started"):
-                started_run = result
-            messages.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": call.get("id"),
-                    # to_jsonable: tool results carry Postgres Numeric columns as
-                    # Decimal (price_value, rating, data_completeness); a plain
-                    # json.dumps here raised TypeError -> HTTP 500 (agent.py:519).
-                    "content": json.dumps(to_jsonable(result), ensure_ascii=False)[:4000],
-                }
+    # R10: a mid-loop LLM/DB failure degrades to the contract instead of a 500.
+    # DiscoveryRateLimited still propagates: it is a consent/cooldown signal,
+    # not a malfunction (the router maps it to 429).
+    try:
+        for _ in range(4):  # bounded tool loop
+            msg = await (client or llm).chat(
+                messages, model, task="agent", temperature=0.2, tools=TOOLS, tool_choice="auto"
             )
+            calls = msg.get("tool_calls") or []
+            messages.append(msg)
+            if not calls:
+                answer = (msg.get("content") or "").strip()
+                break
+            for call in calls:
+                fn = call.get("function") or {}
+                name = fn.get("name") or ""
+                raw = fn.get("args", fn.get("arguments") or "{}")
+                parsed = raw if isinstance(raw, dict) else (extract_json(raw) or {})
+                problems = validate_tool_call(name, parsed)
+                if problems:
+                    usage = current_usage()
+                    if usage is not None:
+                        usage.tool_call_schema_failures += 1
+                    logger.warning(
+                        "agent: invalid tool call %s (%s): %s", name, raw, "; ".join(problems)
+                    )
+                    result = {"error": "invalid_tool_call", "problems": problems}
+                else:
+                    result = await _exec_tool(
+                        db,
+                        name,
+                        parsed if isinstance(parsed, dict) else {},
+                        confirm_discovery,
+                        user_id,
+                    )
+                rationale = rationale or str(parsed.get("rationale") or "")
+                last_action = name
+                last_result = result
+                if name == "propose_discovery" and result.get("proposed"):
+                    proposal = result
+                if name == "start_discovery" and result.get("started"):
+                    started_run = result
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call.get("id"),
+                        # to_jsonable: tool results carry Postgres Numeric columns as
+                        # Decimal (price_value, rating, data_completeness); a plain
+                        # json.dumps here raised TypeError -> HTTP 500 (agent.py:519).
+                        "content": json.dumps(to_jsonable(result), ensure_ascii=False)[:4000],
+                    }
+                )
+    except DiscoveryRateLimited:
+        raise
+    except Exception as e:
+        cid = uuid.uuid4().hex[:8]
+        return _agent_error_contract(filters, mode, type(e).__name__, _R10_GENERIC_RU, cid, exc=e)
     if not answer:
         answer = "(tool loop exhausted without a final answer)"
 
@@ -583,48 +664,58 @@ async def _run_fallback(
             "\n\nThe user has APPROVED the discovery run you proposed "
             "earlier: emit action=start_discovery with the same params now."
         )
-    result = await (client or llm).chat_json("agent", fallback_system, query, max_tokens=512)
-    if not result.ok:
-        raise LLMError(f"agent fallback produced no usable JSON: {result.error}")
-    decision = result.data
-    action = _normalize_fallback_action(decision.get("action") or "answer")
-    params = decision.get("params") or {}
-    if not isinstance(params, dict):
-        params = {}
-    answer = decision.get("answer") or ""
-    rationale = decision.get("rationale") or ""
-
-    if action == "answer":
-        return _unified(
-            "answer", filters, {"answer": answer}, rationale, mode, tools_unavailable_reason
+    # R10: strict=True — one harsher "ONLY JSON" retry, then LLMOutputError,
+    # which the except below turns into the degraded contract (never a 500).
+    try:
+        result = await (client or llm).chat_json(
+            "agent", fallback_system, query, max_tokens=512, strict=True
         )
+        if not result.ok:  # unreachable with strict=True; defensive
+            raise LLMError(f"agent fallback produced no usable JSON: {result.error}")
+        decision = result.data
+        action = _normalize_fallback_action(decision.get("action") or "answer")
+        params = decision.get("params") or {}
+        if not isinstance(params, dict):
+            params = {}
+        answer = decision.get("answer") or ""
+        rationale = decision.get("rationale") or ""
 
-    if action == "start_discovery":
-        # The router decides: without the request-level confirm flag, refuse and
-        # degrade to a proposal.
-        if not confirm_discovery:
-            proposal = {
-                "proposed": True,
-                "query": params.get("query") or "",
-                "region": params.get("region"),
-                "rationale": rationale or "discovery requires your confirmation",
-                "awaiting_confirmation": True,
-            }
+        if action == "answer":
             return _unified(
-                "propose_discovery",
-                filters,
-                proposal,
-                rationale or proposal["rationale"],
-                mode,
-                tools_unavailable_reason,
+                "answer", filters, {"answer": answer}, rationale, mode, tools_unavailable_reason
             )
 
-    tool_name = {"search": "search_suppliers"}.get(action, action)
-    # to_jsonable: keep the contract JSON-safe even if a tool result grows a
-    # Decimal/datetime/UUID field (search_suppliers returns Numeric columns).
-    tool_result = to_jsonable(
-        await _exec_tool(db, tool_name, params, confirm_discovery, user_id)
-    )
+        if action == "start_discovery":
+            # The router decides: without the request-level confirm flag, refuse and
+            # degrade to a proposal.
+            if not confirm_discovery:
+                proposal = {
+                    "proposed": True,
+                    "query": params.get("query") or "",
+                    "region": params.get("region"),
+                    "rationale": rationale or "discovery requires your confirmation",
+                    "awaiting_confirmation": True,
+                }
+                return _unified(
+                    "propose_discovery",
+                    filters,
+                    proposal,
+                    rationale or proposal["rationale"],
+                    mode,
+                    tools_unavailable_reason,
+                )
+
+        tool_name = {"search": "search_suppliers"}.get(action, action)
+        # to_jsonable: keep the contract JSON-safe even if a tool result grows a
+        # Decimal/datetime/UUID field (search_suppliers returns Numeric columns).
+        tool_result = to_jsonable(
+            await _exec_tool(db, tool_name, params, confirm_discovery, user_id)
+        )
+    except DiscoveryRateLimited:
+        raise  # consent/cooldown contract: the router turns this into HTTP 429
+    except Exception as e:
+        cid = uuid.uuid4().hex[:8]
+        return _agent_error_contract(filters, mode, type(e).__name__, _R10_GENERIC_RU, cid, exc=e)
     if action == "propose_discovery":
         tool_result = {**tool_result, "awaiting_confirmation": True}
         return _unified(

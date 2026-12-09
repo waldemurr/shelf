@@ -86,6 +86,10 @@ class Settings(BaseSettings):
     AGENT_FILTERS_CACHE_TTL_SECONDS: int = 3600
     # start_discovery cooldown per user (Redis SETNX): max one run per window.
     AGENT_DISCOVER_COOLDOWN_SECONDS: int = 600
+    # R10: wall-clock budget for one /agent/ask (caps probe + filters + tool
+    # loop + summary). Exceeding it returns the fallback contract (HTTP 200)
+    # with a "model did not answer in time" rationale — never a 500.
+    AGENT_LLM_TIMEOUT_SECONDS: int = 120
 
     # ---- Enrichment (homepage -> supplier) ----
     # Accept a corporate homepage as a partial supplier card; otherwise a

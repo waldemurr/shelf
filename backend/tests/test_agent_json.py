@@ -108,7 +108,7 @@ async def test_agent_ask_search_with_decimal_price_returns_200(db_session, monke
     async def fake_caps(force=False):
         return Capabilities(reachable=True, tools=True, json_object=True)
 
-    async def fake_chat_json(task, system, user_q, schema=None, max_tokens=200):
+    async def fake_chat_json(task, system, user_q, schema=None, max_tokens=200, strict=False):
         return JSONResult(
             ok=True, data={"q": user_q, "category": None, "region": None}, mode="json_object"
         )

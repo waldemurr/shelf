@@ -53,6 +53,7 @@ export default function Ask() {
       );
     },
     onError: (e) => {
+      // Backend `detail` first (rate limits, validation), else a generic message.
       setHistory((h) =>
         h.map((x, i) =>
           i === h.length - 1 ? { ...x, error: apiErrorText(e, t("common.error")) } : x,
@@ -68,6 +69,13 @@ export default function Ask() {
     setHistory((h) => [...h, { q, a: null }]);
     setInput("");
     mutation.mutate({ q, confirm: pendingProposal });
+  }
+
+  /** Resend a failed question (retry button) — keep the pending-confirm flag. */
+  function retry(x: Exchange) {
+    if (mutation.isPending) return;
+    setHistory((h) => h.map((it) => (it === x ? { ...it, error: undefined, a: null } : it)));
+    mutation.mutate({ q: x.q, confirm: pendingProposal });
   }
 
   return (
@@ -91,7 +99,17 @@ export default function Ask() {
             <div className="flex justify-start">
               <div className="card max-w-[85%] px-4 py-2 text-sm text-slate-700">
                 {x.error ? (
-                  <span className="text-red-600">{x.error}</span>
+                  <span className="flex flex-wrap items-center gap-2 text-red-600">
+                    {x.error}
+                    {/* never leave the user with an error and no way forward */}
+                    <button
+                      type="button"
+                      onClick={() => retry(x)}
+                      className="rounded border border-red-300 px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950"
+                    >
+                      {t("common.retry")}
+                    </button>
+                  </span>
                 ) : x.a === null ? (
                   <span className="inline-flex items-center gap-2 text-slate-400">
                     <Spinner className="h-3 w-3" /> {t("ask.thinking")}
