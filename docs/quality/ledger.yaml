@@ -187,12 +187,13 @@ findings:
     curl -s -X POST http://localhost:8502/auth/register -d ''{"email":"t@t.ru","password":"secret123"}''
     returns connection error / 500 while the api container is down.'
   status: fix-proposed
-  fix_commit: 2f2b3a62
+  fix_commit: edcafc8
   test: 'docker compose up -d --build && docker logs shelf_sense-api-1 (clean uvicorn startup); curl -s
     -X POST http://localhost:8502/auth/register -H ''Content-Type: application/json'' -d ''{"email":"t@t.ru","password":"secret123"}''
     -> 201'
   found_by: fixer-20261207
   found_at: 2026-12-07
+  residual: 'Reopened: fix_commit 2f2b3a62 was a pre-rebase branch SHA; master equivalent is edcafc8'
 
 - id: Q-010
   module: backend/requirements.txt
@@ -207,11 +208,12 @@ findings:
     bcrypt <4.1 (which still silently truncates); requirements.txt had `passlib[bcrypt]==1.7.*` with no
     upper bound on bcrypt. Fix: pin bcrypt==4.0.1 next to passlib in backend/requirements.txt.'
   status: fix-proposed
-  fix_commit: 2f2b3a62
+  fix_commit: edcafc8
   test: 'curl -s -X POST http://localhost:8502/auth/register -H ''Content-Type: application/json'' -d
     ''{"email":"t@t.ru","password":"secret123"}'' -> 201; repeat -> 409'
   found_by: fixer-20261207
   found_at: 2026-12-07
+  residual: 'Reopened: fix_commit 2f2b3a62 was a pre-rebase branch SHA; master equivalent is edcafc8'
 
 - id: Q-011
   module: backend/app/workers/discovery.py
