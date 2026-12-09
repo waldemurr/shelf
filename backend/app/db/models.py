@@ -306,3 +306,53 @@ class SupplierOfferHistory(Base):
     reverted_from_history_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
     changed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentFolder(Base):
+    """R8: a user's folder grouping agent conversations."""
+
+    __tablename__ = "agent_folders"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), index=True)
+    name: Mapped[str] = mapped_column(String(128))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentSession(Base):
+    """R8: one conversation with the agent. folder_id NULL = root level.
+    Deleting a folder REPERTS its sessions to root (SET NULL) — history is
+    never cascade-deleted with a folder."""
+
+    __tablename__ = "agent_sessions"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    user_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"), index=True)
+    folder_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agent_folders.id", ondelete="SET NULL")
+    )
+    title: Mapped[str] = mapped_column(String(256), default="")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_message_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AgentMessage(Base):
+    """R8: one turn in a session. Assistant `content` stores the unified
+    contract verbatim (post-to_jsonable); `result_ref` is a compact pointer so
+    the UI can re-open results without duplicating them."""
+
+    __tablename__ = "agent_messages"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    # monotonic per-database write order: created_at ties within one transaction
+    # are the norm (server_default now()), and uuid4 ids do not order rows.
+    seq: Mapped[int] = mapped_column(BigInteger, Identity())
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("agent_sessions.id", ondelete="CASCADE"), index=True
+    )
+    role: Mapped[str] = mapped_column(String(16))  # user | assistant
+    content: Mapped[dict] = mapped_column(JSONB)
+    action: Mapped[str | None] = mapped_column(String(32))
+    result_ref: Mapped[dict | None] = mapped_column(JSONB)
+    tool_mode: Mapped[str | None] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

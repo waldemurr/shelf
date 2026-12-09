@@ -164,13 +164,110 @@ export type AgentResponse = {
   rationale: string;
   tool_mode: "native" | "json_fallback";
   tools_unavailable_reason: string | null;
+  /** R8: set when the exchange was persisted to a conversation. */
+  session_id?: string;
+  byo_warning?: string;
 };
 
-export async function askAgent(query: string, confirmDiscovery = false): Promise<AgentResponse> {
+export async function askAgent(
+  query: string,
+  confirmDiscovery = false,
+  sessionId?: string | null,
+): Promise<AgentResponse> {
   const { data } = await api.post<AgentResponse>("/agent/ask", {
     query,
     confirm_discovery: confirmDiscovery,
+    session_id: sessionId || null,
   });
+  return data;
+}
+
+// --- agent history: folders + sessions (R8) ---
+
+export type AgentFolder = {
+  id: string;
+  name: string;
+  position: number;
+  created_at: string | null;
+};
+
+export type AgentSession = {
+  id: string;
+  folder_id: string | null;
+  title: string;
+  position: number;
+  created_at: string | null;
+  last_message_at: string | null;
+};
+
+export type AgentMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: Record<string, unknown>;
+  action: AgentAction | null;
+  result_ref: Record<string, unknown> | null;
+  tool_mode: string | null;
+  created_at: string | null;
+};
+
+export async function fetchFolders(): Promise<AgentFolder[]> {
+  const { data } = await api.get<AgentFolder[]>("/agent/folders");
+  return data;
+}
+
+export async function createFolder(name: string): Promise<AgentFolder> {
+  const { data } = await api.post<AgentFolder>("/agent/folders", { name });
+  return data;
+}
+
+export async function renameFolder(id: string, name: string): Promise<AgentFolder> {
+  const { data } = await api.patch<AgentFolder>(`/agent/folders/${id}`, { name });
+  return data;
+}
+
+export async function deleteFolder(id: string): Promise<void> {
+  await api.delete(`/agent/folders/${id}`);
+}
+
+export async function reorderFolders(anchorId: string, orderedIds: string[]): Promise<void> {
+  await api.post(`/agent/folders/${anchorId}/reorder`, { ordered_ids: orderedIds });
+}
+
+export async function fetchSessions(): Promise<AgentSession[]> {
+  const { data } = await api.get<AgentSession[]>("/agent/sessions");
+  return data;
+}
+
+export async function createSession(folderId: string | null, title = ""): Promise<AgentSession> {
+  const { data } = await api.post<AgentSession>("/agent/sessions", {
+    folder_id: folderId,
+    title,
+  });
+  return data;
+}
+
+export async function renameSession(id: string, title: string): Promise<AgentSession> {
+  const { data } = await api.patch<AgentSession>(`/agent/sessions/${id}`, { title });
+  return data;
+}
+
+export async function deleteSession(id: string): Promise<void> {
+  await api.delete(`/agent/sessions/${id}`);
+}
+
+export async function reorderSessions(anchorId: string, orderedIds: string[]): Promise<void> {
+  await api.post(`/agent/sessions/${anchorId}/reorder`, { ordered_ids: orderedIds });
+}
+
+export async function moveSession(id: string, folderId: string | null): Promise<AgentSession> {
+  const { data } = await api.post<AgentSession>(`/agent/sessions/${id}/move`, {
+    folder_id: folderId,
+  });
+  return data;
+}
+
+export async function fetchMessages(sessionId: string): Promise<AgentMessage[]> {
+  const { data } = await api.get<AgentMessage[]>(`/agent/sessions/${sessionId}/messages`);
   return data;
 }
 

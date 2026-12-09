@@ -5,7 +5,17 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.ai.client import llm, validate_llm_config
-from app.api.routers import account, admin, agent, auth, discover, feed, offers, suppliers
+from app.api.routers import (
+    account,
+    admin,
+    agent,
+    agent_history,
+    auth,
+    discover,
+    feed,
+    offers,
+    suppliers,
+)
 from app.core.config import settings
 from app.db.session import SessionLocal
 from app.scripts.seed import load_categories
@@ -45,6 +55,7 @@ app.include_router(suppliers.router)
 app.include_router(feed.router)
 app.include_router(discover.router)
 app.include_router(agent.router)
+app.include_router(agent_history.router)
 app.include_router(account.router)
 app.include_router(admin.router)
 app.include_router(offers.router)

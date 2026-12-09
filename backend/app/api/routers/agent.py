@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -10,6 +11,7 @@ from app.ai.agent import DiscoveryRateLimited, run_agent
 from app.ai.client import LLMError, llm
 from app.ai.resolver import BYOBudgetExceeded, month_tokens_used, resolve_client, touch_last_used
 from app.api.deps import get_current_user
+from app.api.routers.agent_history import persist_exchange
 from app.core.config import settings
 from app.db.models import User
 from app.db.session import get_db
@@ -24,6 +26,9 @@ class AgentAskIn(BaseModel):
     # Explicit frontend confirmation of a proposed discovery run. Without it,
     # start_discovery always refuses (two-step consent).
     confirm_discovery: bool = False
+    # R8: append the exchange to a persisted conversation; when absent a new
+    # session is created automatically (title = this query, truncated).
+    session_id: UUID | None = None
 
 
 @router.post("/ask")
@@ -78,4 +83,13 @@ async def ask(
         raise HTTPException(status_code=402, detail=str(e)) from e
     if byo_warning:
         result["byo_warning"] = byo_warning
+    # R8: persist the exchange. Runs AFTER byo_warning so the stored contract is
+    # clean; the response contract itself stays unified + session_id.
+    try:
+        session = await persist_exchange(db, user.id, body.session_id, body.query, result)
+        result["session_id"] = str(session.id)
+    except HTTPException:
+        raise  # ownership violation: a client error, not a storage hiccup
+    except Exception as e:  # a history failure must never break the ask itself
+        logger.warning("agent: failed to persist exchange: %s", e)
     return result
