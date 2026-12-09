@@ -281,8 +281,52 @@ findings:
     (fails on pre-fix code with the same TypeError): backend/tests/test_agent_json.py::test_agent_ask_search_with_decimal_price_returns_200'
   status: fix-proposed
   fix_commit: 8816407
-  test: 'backend/tests/test_agent_json.py::test_agent_ask_search_with_decimal_price_returns_200'
+  test: backend/tests/test_agent_json.py::test_agent_ask_search_with_decimal_price_returns_200
   found_by: fixer-20261209
+  found_at: 2026-12-09
+
+- id: Q-015
+  module: backend/app/ai/agent.py
+  severity: high
+  kind: bug
+  title: 'agent has no conversation memory: history never reaches the LLM and the discovery-confirm loop
+    cannot restore the pending proposal'
+  evidence: "Reproduced by inspection on master@0109978 plus a failing test (backend/tests/test_agent_context.py,
+    added with the fix, fails on main): 1. _run_native (backend/app/ai/agent.py:556) builds messages from
+    scratch every request: only [system, current user query]. run_agent has no history parameter, so prior
+    turns stored in agent_messages are never read back. 2. /agent/ask (backend/app/api/routers/agent.py:66)
+    uses session_id ONLY for persist_exchange; stored history is never loaded into context. 3. Confirm
+    flow: frontend Ask.tsx sends bare confirm_discovery=true; the _run_native system injection (agent.py:548)
+    says \"call start_discovery with the same query\" but the proposal (query/region) is not in context,
+    so the model must re-ask: user asks \"где купить кондитерские изделия в Орше?\", agent proposes, user
+    says \"запускай\", agent replies \"у меня нет описания запроса\" — infinite loop. The proposal IS
+    persisted (result_ref kind=discovery_proposal, agent_history.py:329) but never retrieved. 4. _run_fallback
+    (agent.py:651) is a single chat_json with only the current query; _extract_filters (agent.py:191)
+    sees only the current message and yields garbage filters for \"да\"."
+  status: fix-proposed
+  fix_commit: 0d28ee4
+  test: 'backend/tests/test_agent_context.py::test_confirm_starts_run_with_proposal_query_and_region'
+  found_by: auditor-20261209
+  found_at: 2026-12-09
+
+- id: Q-016
+  module: backend/app/api/routers/suppliers.py
+  severity: medium
+  kind: contract
+  title: 'supplier search is naive ILIKE only; README/tech_spec promise pg_trgm + tsvector + SearchBackend
+    seam, no semantic (embedding) search exists'
+  evidence: 'backend/app/api/routers/suppliers.py:81 filters q by Supplier.name.ilike("%q%") OR description.ilike("%q%")
+    — substring match only: "кондитерские изделия" never matches a description saying "торты и пирожные",
+    morphology is ignored, ranking is just data_completeness/created_at (tech_spec.md:125 promises score
+    = f(category_match, region_match, completeness, freshness, price_presence)). The agent tool search_suppliers
+    (backend/app/ai/agent.py:290) has the same ILIKE. README.md:175 and tech_spec.md:96 claim pg_trgm
+    + tsvector GIN — no extension, no tsvector column, no trgm index exist in any migration. README.md:447
+    promises a SearchBackend interface — absent. grep -rn "embedding" backend/app -> no hits. bge-m3 embedder
+    (1024 dims, OpenAI-compatible on :8007) is available but unused.'
+  status: fix-proposed
+  fix_commit: 02d47fd
+  test: 'backend/tests/test_search.py::test_hybrid_recalls_semantically_and_fuses'
+  found_by: auditor-20261209
   found_at: 2026-12-09
 
 hypotheses:
