@@ -7,6 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.ai.client import llm, validate_llm_config
 from app.api.routers import account, admin, agent, auth, discover, feed, offers, suppliers
 from app.core.config import settings
+from app.db.session import SessionLocal
+from app.scripts.seed import load_categories
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +16,14 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     validate_llm_config()  # fail fast on missing/contradictory config
+    # R11: taxonomy re-seed on boot — load_categories is an idempotent upsert
+    # that also refreshes synonyms, so new rows in data/categories.csv (the
+    # compose-mounted seed CSV) reach match_categories without a manual step.
+    try:
+        async with SessionLocal() as db:
+            await load_categories(db)
+    except Exception as e:  # a read-only FS or DB hiccup must not block boot
+        logger.warning("category re-seed skipped: %s", e)
     caps = await llm.probe_capabilities()  # non-fatal: the LLM may boot later
     if not caps.reachable:
         logger.warning("LLM provider unreachable at startup: %s", caps.detail)

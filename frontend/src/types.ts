@@ -180,4 +180,23 @@ export type DiscoverStats = {
   second_hop_success?: number;
   rejection_reasons?: Record<string, number>;
   llm?: { calls: number; tokens_in: number; tokens_out: number };
+  // R11 diagnosis: per-round funnel + strict-pass confidence histogram
+  diagnosis?: {
+    rounds?: {
+      round: number | string;
+      serp_urls?: number;
+      junk_prefiltered?: number;
+      fetch_failed?: number;
+      classifier_rejected?: number;
+      llm_unparseable?: number;
+      accepted_new?: number;
+      accepted_existing?: number;
+      relaxed_retry?: boolean;
+      relaxed_accepted?: number;
+      relaxed_still_rejected?: number;
+    }[];
+    classifier_rejected_confidence_histogram?: Record<string, number>;
+  };
+  classifier_relaxed_retry?: boolean;
+  region_expanded_from_city?: { city: string; region: string } | null;
 };

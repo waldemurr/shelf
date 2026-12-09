@@ -53,17 +53,79 @@ function RunRow({ entry }: { entry: RunEntry }) {
             })}{" "}
             · {t("discover.suppliersFound", { n: data.suppliers_found })}
           </div>
+          {data.status === "done" && data.sources_new === 0 && (
+            <div className="w-full text-xs text-slate-500" role="status">
+              {(data.sources_existing ?? 0) > 0
+                ? t("discover.allKnown")
+                : t("discover.nothingFound")}
+            </div>
+          )}
+          {data.stats?.region_expanded_from_city && (
+            <div className="w-full text-xs text-slate-400">
+              {t("discover.regionExpanded", {
+                city: data.stats.region_expanded_from_city.city,
+                region: data.stats.region_expanded_from_city.region,
+              })}
+            </div>
+          )}
           {data.status === "done" &&
             data.sources_new === 0 &&
-            (data.sources_existing ?? 0) > 0 && (
-              <div className="w-full text-xs text-slate-500" role="status">
-                {t("discover.allKnown")}
-              </div>
-            )}
+            data.stats?.diagnosis && <WhyBlock diag={data.stats.diagnosis} />}
           {data.status === "done" && data.stats && <RunDetails stats={data.stats} />}
         </>
       ) : (
         <Spinner className="h-3.5 w-3.5" />
+      )}
+    </div>
+  );
+}
+
+/** R11: collapsible "why nothing was found" — funnel counts only, no LLM text. */
+function WhyBlock({
+  diag,
+}: {
+  diag: NonNullable<DiscoverStats["diagnosis"]>;
+}) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="w-full">
+      <button
+        type="button"
+        className="text-xs text-slate-400 underline hover:text-slate-600"
+        onClick={() => setOpen((v) => !v)}
+      >
+        {t("discover.why")}
+      </button>
+      {open && (
+        <div className="mt-1 space-y-1">
+          <ul className="space-y-0.5 text-[11px] text-slate-500">
+            {(diag.rounds ?? []).map((r, i) => (
+              <li key={i}>
+                {t("discover.whyRound", {
+                  round: String(r.round),
+                  serp: r.serp_urls ?? 0,
+                  junk: r.junk_prefiltered ?? 0,
+                  fetchFailed: r.fetch_failed ?? 0,
+                  classifier: r.classifier_rejected ?? 0,
+                  unparseable: r.llm_unparseable ?? 0,
+                  accepted: (r.accepted_new ?? 0) + (r.accepted_existing ?? 0),
+                  relaxed: r.relaxed_accepted ?? 0,
+                })}
+              </li>
+            ))}
+          </ul>
+          {diag.classifier_rejected_confidence_histogram && (
+            <div className="text-[11px] text-slate-400">
+              {t("discover.whyHistogram", {
+                hist: Object.entries(diag.classifier_rejected_confidence_histogram)
+                  .filter(([, n]) => n > 0)
+                  .map(([bin, n]) => `${bin}: ${n}`)
+                  .join(", ") || "—",
+              })}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

@@ -107,6 +107,12 @@ const ru = {
     suppliersFound: "поставщиков: {{n}}",
     allKnown:
       "Все найденные источники уже в базе — попробуйте другой запрос или регион.",
+    nothingFound: "Ничего не найдено — попробуйте другой запрос или регион.",
+    regionExpanded: "Запрос расширен регионом: {{city}} → {{region}}.",
+    why: "почему",
+    whyRound:
+      "раунд {{round}}: найдено ссылок {{serp}}, мусор отфильтрован {{junk}}, не скачалось {{fetchFailed}}, классификатор отклонил {{classifier}}, нераспознанный ответ {{unparseable}}, принято {{accepted}}, принято повтором {{relaxed}}.",
+    whyHistogram: "Уверенность классификатора при отклонении: {{hist}}",
     details: "Детали запуска",
     runUnavailable: "Запуск недоступен (нет прав или не существует).",
   },
@@ -262,6 +268,12 @@ const en = {
     suppliersFound: "suppliers: {{n}}",
     allKnown:
       "All found sources are already in the database — try a different query or region.",
+    nothingFound: "Nothing found — try a different query or region.",
+    regionExpanded: "Query expanded with the region: {{city}} → {{region}}.",
+    why: "why",
+    whyRound:
+      "round {{round}}: serp urls {{serp}}, junk filtered {{junk}}, fetch failed {{fetchFailed}}, classifier rejected {{classifier}}, unparseable {{unparseable}}, accepted {{accepted}}, accepted on retry {{relaxed}}.",
+    whyHistogram: "Classifier confidence on rejection: {{hist}}",
     details: "Run details",
     runUnavailable: "Run unavailable (not yours or does not exist).",
   },

@@ -6,12 +6,14 @@ import time
 from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 from urllib.parse import urlparse
 
 from app.ai.client import LLMError, llm, start_usage_tracking, stop_usage_tracking
 from app.ai.prompts import CLASSIFY_SYSTEM
 from app.ai.resolver import BYOBudgetExceeded, resolve_client
 from app.core.config import settings
+from app.core.geo import expand_city_region
 from app.db.models import DiscoveryRun
 from app.db.session import SessionLocal
 from app.fetchers.camoufox import CamoufoxFetcher
@@ -36,9 +38,15 @@ def new_run_state(query: str, region: str | None) -> dict:
         "rejected": 0,
         "reasons": [],  # human-readable samples for query reformulation
         "queries_tried": [],
+        "serp_urls": 0,  # R11: raw URLs returned by search providers
         "urls_fetched": 0,
         "camoufox_fallbacks": 0,
         "junk_prefiltered": 0,
+        "classifier_rejected": 0,  # R11: strict-pass boolean rejections
+        "classifier_confidences_rejected": [],  # R11: for the histogram
+        "classifier_relaxed_retry": False,  # R11: relaxed pass ran
+        "relaxed_accepted": 0,  # R11: sources accepted only by the relaxed pass
+        "region_expanded_from_city": None,  # R11: {"city", "region"} or None
         "rejection_reasons": Counter(),
         "seed_sites_proposed": 0,
         "seed_sites_verified": 0,
@@ -64,14 +72,68 @@ def new_run_state(query: str, region: str | None) -> dict:
         "offers_manual": 0,  # R3: offers are API-created; logged here for the series
         "second_hop_triggered": 0,
         "second_hop_success": 0,
+        # R11: per-round diagnosis (searched/prefiltered/classified counts),
+        # published as stats.diagnosis
+        "diagnosis_rounds": [],
     }
+
+
+def new_round_diag(round_no: int | str, queries: list[str]) -> dict:
+    """Per-round counters for stats.diagnosis (R11)."""
+    return {
+        "round": round_no,
+        "queries": list(queries),
+        "serp_urls": 0,
+        "junk_prefiltered": 0,
+        "fetch_failed": 0,
+        "classifier_rejected": 0,
+        "llm_unparseable": 0,
+        "accepted_new": 0,
+        "accepted_existing": 0,
+        "relaxed_retry": False,
+        "relaxed_accepted": 0,
+        "relaxed_still_rejected": 0,
+    }
+
+
+_CONF_BINS = ("0.0-0.2", "0.2-0.4", "0.4-0.6", "0.6-0.8", "0.8-1.0")
+
+
+def _confidence_histogram(confidences: list[float]) -> dict[str, int]:
+    """Where the strict pass's rejected confidences landed (R11 diagnosis)."""
+    hist = {b: 0 for b in _CONF_BINS}
+    hist["unknown"] = 0
+    for c in confidences:
+        if not isinstance(c, (int, float)) or c < 0:
+            hist["unknown"] += 1
+        else:
+            hist[_CONF_BINS[min(int(c * 5), 4)]] += 1
+    return hist
+
+
+def _verdict_confidence(verdict: dict) -> float | None:
+    try:
+        c = float(verdict.get("confidence"))
+    except (TypeError, ValueError):
+        return None
+    return c if 0.0 <= c <= 1.0 else None
 
 
 def finalize_stats(state: dict, started_ms: float, llm_usage: dict | None) -> dict:
     """Compact JSON-serializable stats blob for discovery_runs.stats."""
-    stats = {k: v for k, v in state.items() if k not in {"query", "region", "reasons"}}
+    raw_keys = {"query", "region", "reasons"}
+    # the two raw inputs below are published in structured form under diagnosis
+    published = {"classifier_confidences_rejected", "diagnosis_rounds"}
+    stats = {k: v for k, v in state.items() if k not in raw_keys | published}
     stats["rejection_reasons"] = dict(state["rejection_reasons"].most_common(10))
     stats["duration_ms"] = int((time.monotonic() - started_ms) * 1000)
+    # R11 diagnosis block: per-round funnel + where rejected confidences landed.
+    stats["diagnosis"] = {
+        "rounds": state.get("diagnosis_rounds", []),
+        "classifier_rejected_confidence_histogram": _confidence_histogram(
+            state.get("classifier_confidences_rejected", [])
+        ),
+    }
     if llm_usage is not None:
         stats["llm"] = llm_usage
     return stats
@@ -343,9 +405,27 @@ async def generate_queries(
 
 
 async def _process_candidates(
-    db, run_id: str, urls: list[str], seen: set[str], state: dict, client=None
+    db,
+    run_id: str,
+    urls: list[str],
+    seen: set[str],
+    state: dict,
+    client=None,
+    diag: dict | None = None,
 ) -> None:
-    """Fetch + (prefilter) + classify each unseen URL; mutates state/seen."""
+    """Fetch + (prefilter) + classify each unseen URL; mutates state/seen.
+
+    `diag` (R11) is the current round's stats.diagnosis entry; when omitted a
+    scratch dict is used (tests call this directly). When every classified
+    candidate is rejected but the SERP was non-empty, one relaxed-threshold
+    classification pass runs per candidate (DISCOVER_CLASSIFIER_MIN_CONFIDENCE).
+    """
+    diag = diag if diag is not None else {}
+    diag["serp_urls"] = diag.get("serp_urls", 0) + len(urls)
+    state["serp_urls"] += len(urls)
+    sources_before = state["sources_found"]
+    existing_before = state["sources_existing"]
+    relaxable: list[tuple[str, Any]] = []  # (url, fetched page) the strict pass rejected
     for u in urls:
         if u in seen:
             continue
@@ -354,6 +434,7 @@ async def _process_candidates(
         if junk:
             state["rejected"] += 1
             state["junk_prefiltered"] += 1
+            diag["junk_prefiltered"] = diag.get("junk_prefiltered", 0) + 1
             state["reasons"].append(f"{u}: {junk}")
             state["rejection_reasons"][junk.split(":")[0]] += 1
             logger.info("discovery[%s]: stage=prefilter rejected url=%s reason=%s", run_id, u, junk)
@@ -364,11 +445,13 @@ async def _process_candidates(
         except Exception as e:
             logger.info("discovery[%s]: stage=fetch failed url=%s err=%s", run_id, u, e)
             state["rejected"] += 1
+            diag["fetch_failed"] = diag.get("fetch_failed", 0) + 1
             state["reasons"].append(f"fetch failed: {u}")
             state["rejection_reasons"]["fetch failed"] += 1
             continue
         if page is None:
             state["rejected"] += 1
+            diag["fetch_failed"] = diag.get("fetch_failed", 0) + 1
             state["reasons"].append(f"fetch failed: {u}")
             state["rejection_reasons"]["fetch failed"] += 1
             continue
@@ -393,62 +476,142 @@ async def _process_candidates(
                 result.error,
             )
             state["rejected"] += 1
+            diag["llm_unparseable"] = diag.get("llm_unparseable", 0) + 1
             state["reasons"].append(f"unparseable LLM output: {u}")
             state["rejection_reasons"]["unparseable LLM output"] += 1
             continue
         verdict = result.data
         if not verdict.get("is_supplier_page"):
             reason = verdict.get("reason") or "no reason given"
+            conf = _verdict_confidence(verdict)
             logger.info(
                 "discovery[%s]: stage=classify rejected url=%s confidence=%s reason=%s",
                 run_id,
                 u,
-                verdict.get("confidence"),
+                conf,
                 reason,
             )
             state["rejected"] += 1
+            state["classifier_rejected"] += 1
+            diag["classifier_rejected"] = diag.get("classifier_rejected", 0) + 1
+            state["classifier_confidences_rejected"].append(conf if conf is not None else -1)
             state["reasons"].append(f"{u}: {reason}")
             state["rejection_reasons"]["classifier rejected"] += 1
+            relaxable.append((u, page))
             continue
-        src = await register_discovered_source(db, base_url=u, discovered_from=state["query"])
-        if src:
-            # Commit before enqueue: the crawl job can be picked up within
-            # milliseconds (local Redis), and crawl_jobs.source_id has an FK to
-            # sources. If the row is still uncommitted, the job dies on
-            # ForeignKeyViolation — and arq does not retry failed jobs, so the
-            # source would silently never be crawled by this run.
-            await db.commit()
-            state["sources_found"] += 1
-            state["sources_new"] += 1
-            hints = [
-                h for h in (verdict.get("category_hints") or []) if isinstance(h, str) and h.strip()
-            ]
-            logger.info(
-                "discovery[%s]: stage=register accepted new url=%s source_id=%s (%d/%d) "
-                "category_hints=%s",
-                run_id,
-                u,
-                src.id,
-                state["sources_found"],
-                settings.DISCOVER_TARGET_SOURCES,
-                hints or "[]",
-            )
-            await queue.enqueue(
-                CRAWL_REQUESTS,
-                {
-                    "url": u,
-                    "source_id": str(src.id),
-                    "run_id": run_id,
-                    "category_hints": hints,
-                },
-            )
-            logger.info("discovery[%s]: stage=enqueue crawl url=%s", run_id, u)
+        if await _register_candidate(db, run_id, u, verdict, state, client=client):
+            diag["accepted_new"] = diag.get("accepted_new", 0) + 1
         else:
-            # URL already registered as a source by a previous run: not a bug,
-            # and the UI must say "already known" instead of a silent 0/0.
-            state["sources_found"] += 1
-            state["sources_existing"] += 1
-            logger.info("discovery[%s]: stage=register existing url=%s", run_id, u)
+            diag["accepted_existing"] = diag.get("accepted_existing", 0) + 1
+
+    # R11: the strict pass rejected everything the SERP offered — one lenient
+    # re-classification per candidate before the round is written off.
+    if (
+        relaxable
+        and state["sources_found"] == sources_before
+        and state["sources_existing"] == existing_before
+    ):
+        await _relaxed_classify(db, run_id, relaxable, state, diag, client=client)
+
+
+RELAXED_RETRY_HINT = (
+    " Re-evaluate leniently: a real food-industry company page (any product or "
+    "industry hints, contacts) should be accepted even if it looks thin."
+)
+
+
+async def _relaxed_classify(
+    db, run_id: str, relaxable: list, state: dict, diag: dict, client=None
+) -> None:
+    """Second-chance pass: accept when `is_supplier_page` OR confidence >=
+    DISCOVER_CLASSIFIER_MIN_CONFIDENCE. Records stats.classifier_relaxed_retry."""
+    min_conf = settings.DISCOVER_CLASSIFIER_MIN_CONFIDENCE
+    state["classifier_relaxed_retry"] = True
+    diag["relaxed_retry"] = True
+    logger.info(
+        "discovery[%s]: stage=classify relaxed retry over %d candidates (min_confidence=%.2f)",
+        run_id,
+        len(relaxable),
+        min_conf,
+    )
+    for u, page in relaxable:
+        try:
+            result = await (client or llm).chat_json(
+                "classifier",
+                CLASSIFY_SYSTEM,
+                f"URL: {u}\n\nPAGE:\n{page.html[:4000]}" + RELAXED_RETRY_HINT,
+                max_tokens=256,
+            )
+        except LLMError as e:
+            logger.info("discovery[%s]: stage=classify relaxed error url=%s err=%s", run_id, u, e)
+            diag["relaxed_still_rejected"] = diag.get("relaxed_still_rejected", 0) + 1
+            continue
+        if not result.ok:
+            diag["relaxed_still_rejected"] = diag.get("relaxed_still_rejected", 0) + 1
+            continue
+        verdict = result.data
+        conf = _verdict_confidence(verdict) or 0.0
+        accepted = bool(verdict.get("is_supplier_page")) or conf >= min_conf
+        logger.info(
+            "discovery[%s]: stage=classify relaxed url=%s boolean=%s confidence=%.2f accepted=%s",
+            run_id,
+            u,
+            verdict.get("is_supplier_page"),
+            conf,
+            accepted,
+        )
+        if not accepted:
+            diag["relaxed_still_rejected"] = diag.get("relaxed_still_rejected", 0) + 1
+            continue
+        if await _register_candidate(db, run_id, u, verdict, state, client=client):
+            diag["relaxed_accepted"] = diag.get("relaxed_accepted", 0) + 1
+            state["relaxed_accepted"] += 1
+
+
+async def _register_candidate(
+    db, run_id: str, u: str, verdict: dict, state: dict, client=None
+) -> bool:
+    """Register an accepted candidate; True when NEW, False when already known."""
+    src = await register_discovered_source(db, base_url=u, discovered_from=state["query"])
+    if src:
+        # Commit before enqueue: the crawl job can be picked up within
+        # milliseconds (local Redis), and crawl_jobs.source_id has an FK to
+        # sources. If the row is still uncommitted, the job dies on
+        # ForeignKeyViolation — and arq does not retry failed jobs, so the
+        # source would silently never be crawled by this run.
+        await db.commit()
+        state["sources_found"] += 1
+        state["sources_new"] += 1
+        hints = [
+            h for h in (verdict.get("category_hints") or []) if isinstance(h, str) and h.strip()
+        ]
+        logger.info(
+            "discovery[%s]: stage=register accepted new url=%s source_id=%s (%d/%d) "
+            "category_hints=%s",
+            run_id,
+            u,
+            src.id,
+            state["sources_found"],
+            settings.DISCOVER_TARGET_SOURCES,
+            hints or "[]",
+        )
+        await queue.enqueue(
+            CRAWL_REQUESTS,
+            {
+                "url": u,
+                "source_id": str(src.id),
+                "run_id": run_id,
+                "category_hints": hints,
+            },
+        )
+        logger.info("discovery[%s]: stage=enqueue crawl url=%s", run_id, u)
+        return True
+    # URL already registered as a source by a previous run: not a bug,
+    # and the UI must say "already known" instead of a silent 0/0.
+    state["sources_found"] += 1
+    state["sources_existing"] += 1
+    logger.info("discovery[%s]: stage=register existing url=%s", run_id, u)
+    return False
 
 
 SEED_SITES_SYSTEM = """You suggest real, currently operating food-supplier company websites
@@ -500,8 +663,10 @@ async def try_seed_sites(db, run_id: str, state: dict, seen: set[str], client=No
     state["seed_sites_proposed"] += len(domains)
     urls = [f"https://{d}" for d in domains]
     verified_before = state["sources_found"]
+    diag = new_round_diag("seed_sites", urls)
+    state["diagnosis_rounds"].append(diag)
     logger.info("discovery[%s]: stage=seed-sites verifying %d domains", run_id, len(urls))
-    await _process_candidates(db, run_id, urls, seen, state, client=client)
+    await _process_candidates(db, run_id, urls, seen, state, client=client, diag=diag)
     state["seed_sites_verified"] += state["sources_found"] - verified_before
 
 
@@ -552,12 +717,26 @@ async def run_discovery(run_id: str):
         state = new_run_state(run.query, run.region)
         if config is not None:
             state["byo_key"] = True  # attribution: this run burned the user's tokens
-        queries = [run.query]
+        # R11: "карамель Орша" names a city but no region — expand it once so
+        # every SERP query (and its reformulations) carries the region term.
+        effective_query, expansion = expand_city_region(run.query)
+        if expansion:
+            state["region_expanded_from_city"] = expansion
+            logger.info(
+                "discovery[%s]: stage=expand city=%s -> region=%s (effective_query=%r)",
+                run_id,
+                expansion["city"],
+                expansion["region"],
+                effective_query,
+            )
+        queries = [effective_query]
         rounds_done = 0
         for round_no in range(1, settings.DISCOVER_MAX_ROUNDS + 1):
             rounds_done = round_no
             round_rejected_before = state["rejected"]
             round_sources_before = state["sources_found"]
+            diag = new_round_diag(round_no, queries)
+            state["diagnosis_rounds"].append(diag)
             for qi, q in enumerate(queries, 1):
                 logger.info(
                     "discovery[%s]: round=%d query=%d/%d %r", run_id, round_no, qi, len(queries), q
@@ -574,25 +753,27 @@ async def run_discovery(run_id: str):
                     q,
                     len(urls),
                 )
-                await _process_candidates(db, run_id, urls, seen, state, client=client)
+                await _process_candidates(db, run_id, urls, seen, state, client=client, diag=diag)
                 if state["sources_found"] >= settings.DISCOVER_TARGET_SOURCES:
                     break
             state["queries_tried"].extend(queries)
 
             logger.info(
-                "discovery[%s]: round=%d done accepted=%d rejected=%d total_sources=%d/%d",
+                "discovery[%s]: round=%d done accepted=%d rejected=%d total_sources=%d/%d "
+                "diag=%s",
                 run_id,
                 round_no,
                 state["sources_found"] - round_sources_before,
                 state["rejected"] - round_rejected_before,
                 state["sources_found"],
                 settings.DISCOVER_TARGET_SOURCES,
+                {k: v for k, v in diag.items() if k != "queries"},
             )
             if state["sources_found"] >= settings.DISCOVER_TARGET_SOURCES:
                 break
             if round_no < settings.DISCOVER_MAX_ROUNDS:
                 queries = await generate_queries(
-                    run.query,
+                    effective_query,
                     run.region,
                     state["reasons"],
                     settings.DISCOVER_QUERIES_PER_ROUND,

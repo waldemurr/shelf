@@ -80,6 +80,11 @@ class Settings(BaseSettings):
     DISCOVER_QUERIES_PER_ROUND: int = 3
     # The agent proposes discovery when a search returns fewer results than this.
     DISCOVER_MIN_RESULTS: int = 3
+    # R11: relaxed classification threshold. When a round's candidates are ALL
+    # rejected by the strict pass, they are re-classified once and accepted on
+    # `is_supplier_page OR confidence >= this` — narrow/local queries otherwise
+    # die on one conservative boolean verdict.
+    DISCOVER_CLASSIFIER_MIN_CONFIDENCE: float = 0.3
 
     # ---- Agent ----
     # (query, region) -> filters cache, so repeated asks skip the extraction call.

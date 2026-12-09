@@ -40,3 +40,17 @@ class WorkerSettings:
     # long-running; a 120s timeout silently cancels it mid-run.
     job_timeout = 1800
     keep_result = 3600
+
+    async def on_startup(self):
+        # R11: taxonomy re-seed on boot (idempotent; refreshes synonyms from the
+        # compose-mounted data/categories.csv so match_categories sees new rows).
+        logger = logging.getLogger(__name__)
+        try:
+            from app.db.session import SessionLocal
+            from app.scripts.seed import load_categories
+
+            async with SessionLocal() as db:
+                await load_categories(db)
+            logger.info("taxonomy re-seeded on boot")
+        except Exception as e:  # discovery must survive a missing CSV/db hiccup
+            logger.warning("category re-seed skipped: %s", e)

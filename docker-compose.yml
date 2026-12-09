@@ -42,6 +42,9 @@ services:
              uvicorn app.main:app --host 0.0.0.0 --port 8000"
     ports:
       - "${API_PORT:-8502}:8000"
+    volumes:
+      # seed data (categories taxonomy) for the on-boot re-seed (R11)
+      - ./data:/app/data:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"  # lets containers reach LLMs on the host
 
@@ -62,6 +65,8 @@ services:
       # 1.3 GB stealth-Firefox build lives here, not in the image.
       # One-time populate: docker compose --profile init run --rm camoufox-fetch
       - camoufox_data:/home/app/.cache/camoufox
+      # seed data (categories taxonomy) for the on-boot re-seed (R11)
+      - ./data:/app/data:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"  # lets containers reach LLMs on the host
 
@@ -88,6 +93,8 @@ services:
       redis:
         condition: service_healthy
     command: [ "python", "-m", "app.workers.scheduler" ]
+    volumes:
+      - ./data:/app/data:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"  # lets containers reach LLMs on the host
 
