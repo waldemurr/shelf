@@ -368,6 +368,75 @@ curl -s -X POST localhost:8502/api/agent/ask -H "Authorization: Bearer $TOKEN" \
 # second immediate start -> HTTP 429 with retry_after_seconds
 ```
 
+### Agent resilience (R10)
+
+Any LLM/parse/transport failure on `/agent/ask` degrades to the unified contract
+with **HTTP 200** instead of a 500: `action="search"`, `result={"items":[]}`,
+a user-facing Russian rationale ("Не удалось обработать запрос…" / "Модель не
+ответила вовремя…"), and `tools_unavailable_reason` set to the exception CLASS
+name (raw messages never reach the client; the full traceback is logged at
+ERROR with a per-request correlation id, plus log-only
+`agent_errors_total{reason}` counters). The whole path is bounded by
+`AGENT_LLM_TIMEOUT_SECONDS` (default 120). `chat_json(strict=True)` on the
+agent path retries malformed model output once with a harsher "ONLY JSON"
+reminder, then raises a typed `LLMOutputError` that the agent catches. A
+broken BYO LLM config falls back to the system key for agent calls only —
+discovery/enrichment keep failing loudly. `DiscoveryRateLimited` still maps to
+429 (consent contract). The Ask page renders a Retry button next to any error.
+
+### Discovery diagnosis & yield for narrow/local queries (R11)
+
+- **Taxonomy**: `data/categories.csv` is compose-mounted into api/worker and
+  re-seeded on boot (idempotent upsert refreshing synonyms).
+- **Diagnosis**: every run records `stats.diagnosis` — per-round funnel
+  (`serp_urls`, `junk_prefiltered`, `fetch_failed`, `classifier_rejected`,
+  `llm_unparseable`, accepted counts, relaxed-retry counts) plus a
+  `classifier_rejected_confidence_histogram`.
+- **Relaxed retry**: when a batch's candidates are ALL rejected, they are
+  re-classified once and accepted on `is_supplier_page OR confidence >=
+  DISCOVER_CLASSIFIER_MIN_CONFIDENCE` (default 0.3);
+  `stats.classifier_relaxed_retry=true` records it.
+- **City → region**: a query naming a city but no region ("карамель Орша") is
+  expanded with the region before SERP queries (static RU/BY/KZ map in
+  `app/core/geo.py`); `stats.region_expanded_from_city` records it.
+- **UI**: the Discover page shows a neutral zero-result message plus a
+  collapsible "почему" block fed from `stats.diagnosis` (counts only).
+
+### Agent history: folders, sessions, DnD sidebar (R8)
+
+`agent_folders` / `agent_sessions` / `agent_messages` persist conversations
+(alembic `e8b3c5d7f9a1`). `POST /agent/ask` accepts `session_id` (when absent a
+session is created automatically; title = first query). Assistant rows store
+the unified contract verbatim plus a compact `result_ref` pointer. CRUD:
+`GET/POST/PATCH/DELETE /agent/folders`, `…/agent/sessions`,
+`GET /agent/sessions/{id}/messages`, `…/reorder`, `…/move` — ownership from the
+JWT everywhere (cross-user = 403). Deleting a folder **reparents** its sessions
+to root (never cascade-deletes history); deleting a session cascades its
+messages. The Ask page has a left sidebar: folder tree, drag-and-drop to
+reorder sessions and move them between folders, inline rename, delete with
+confirm, and a persisted-history renderer (no raw JSON).
+
+### Manager card editing with revisions (R9)
+
+`supplier_card_history` (alembic `b7e1d3f5a9c2`) is an append-only audit
+trail with whole-card snapshots (fields + categories + contacts + locations).
+Manager-only writes (`require_manager`), public reads:
+
+- `PATCH /suppliers/{id}` — partial; `normalized_name` is auto-derived from
+  `name`; `category_ids` replaces the set (names or ids accepted).
+- `POST /suppliers/{id}/revert` `{history_id}` — restores a prior snapshot as
+  a NEW history row (history is never mutated).
+- `GET /suppliers/{id}/history` — newest first, with attribution.
+- Nested `POST/PATCH/DELETE /suppliers/{id}/contacts` and `…/locations`
+  (single-primary invariant; the primary location mirrors onto region/city).
+
+Dedup safety: a name/website edit colliding with another supplier returns 409
+with the conflicting id; `merge: true` performs the merge (children reassigned,
+a merge history row written on BOTH cards, duplicate row deleted).
+`supplier_card_edits_total{field}` is logged per write. The UI adds an Edit
+button on the card for managers: scalar form, category chips, contact/location
+table editors, and a history tab with per-entry Revert.
+
 ---
 
 ## Trade-offs (deliberate, documented)
