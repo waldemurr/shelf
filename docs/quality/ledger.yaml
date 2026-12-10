@@ -380,7 +380,9 @@ findings:
     a discovery run, docker restart the worker while stage=collect is in the logs, poll GET /discover/{run_id}
     — stays running forever. Fix owner: R11 (run lifecycle — a startup sweep marking orphaned running
     runs as failed, or a job-level timeout that finalizes stats).'
-  status: open
+  status: fix-proposed
+  fix_commit: f98743a
+  test: 'backend/tests/test_run_control.py::test_reaper_fails_stale_runs'
   found_by: verifier-20261209
   found_at: 2026-12-09
 

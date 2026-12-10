@@ -454,6 +454,134 @@ a merge history row written on BOTH cards, duplicate row deleted).
 button on the card for managers: scalar form, category chips, contact/location
 table editors, and a history tab with per-entry Revert.
 
+### Markdown everywhere free text is shown (R12)
+
+All LLM-originated free text — agent rationale/answers, supplier `description`,
+offer `notes` — renders through a shared `MarkdownText` component
+(`react-markdown` + `remark-gfm` + `rehype-sanitize`): headings, lists,
+emphasis, links, fenced code and GFM tables only. The sanitize schema strips
+raw HTML, images, `javascript:` hrefs and every attribute but link metadata
+(links get `rel="noopener noreferrer"` + `target="_blank"` for http(s)).
+Unit tests (`frontend/src/components/MarkdownText.test.tsx`) pin the policy:
+`<script>` and `<img onerror>` die, tables/links render, plain text survives
+unchanged.
+
+### Email verification via Mailtrap (R16)
+
+Registration requires a confirmed mailbox (config-driven, no provider lock-in):
+
+- `POST /auth/register` → `202 {"verification_required": true}` — **no access
+  token**; a single-use token (only its SHA-256 hash stored) goes out by SMTP
+  with a `{FRONTEND_URL}/verify-email?token=…` link. `EMAIL_VERIFICATION_REQUIRED=false`
+  restores the legacy `201 + access_token` behavior.
+- `POST /auth/verify-email {token}` → marks verified, clears the token, returns
+  an access token. Expired (`EMAIL_VERIFICATION_TTL_SECONDS`, default 24h) or
+  already-used tokens → 400. Unverified login → `403 email_not_verified` (the
+  UI shows the "check your email" screen with a Resend button).
+- `POST /auth/resend-verification` — 3/hour per email (429 beyond that), 202
+  for unknown/already-verified addresses without leaking which.
+- SMTP failures never block registration (logged, resend covers them).
+
+Config: `SMTP_HOST/PORT/USER/PASSWORD/FROM/TLS`, `EMAIL_VERIFICATION_*`,
+`FRONTEND_URL`. Mailtrap sandbox: `SMTP_HOST=smtp.mailtrap.io`, `SMTP_PORT=2525`,
+`SMTP_TLS=true`. Ops-promoted accounts (`python -m app.scripts.promote <email>
+[manager|admin]`) bypass verification.
+
+### Targeted deep enrich per supplier (R13)
+
+The agent tool `enrich_supplier(supplier_id, fields, confirmed)` re-crawls ONE
+supplier's own site on an explicit user request only ("уточни контакты у …"):
+
+- seeds = website + source_url + `ENRICH_SECOND_HOP_PATHS`; same-domain links
+  found on fetched pages are ranked by the cheap LLM and the top
+  `DEEP_ENRICH_LLM_LINKS` are followed (this escapes sites whose contacts sit
+  under non-standard URLs); depth is `DEEP_ENRICH_MAX_DEPTH` **server-clamped
+  ≤ 2**, budget `DEEP_ENRICH_MAX_PAGES` (default 8).
+- merge reuses the discovery pipeline (`upsert_supplier_from_extraction`):
+  non-destructive, richer value wins, contacts dedupe on (type, value),
+  locations/categories union, unmapped categories kept on
+  `meta.unmapped_categories`. Anything useful found along the way is kept.
+- one `supplier_card_history` row with `source="deep_enrich"`,
+  `initiator="agent"` (the UI shows a provenance badge).
+- cooldowns: per supplier `DEEP_ENRICH_COOLDOWN_SECONDS` (1800) and per user
+  `DEEP_ENRICH_USER_COOLDOWN_SECONDS` (600) → HTTP 429 `retry_after_seconds`.
+- stats land in the `app_counters` table: `deep_enrich_runs`,
+  `deep_enrich_pages_fetched`, `deep_enrich_fields_added`,
+  `deep_enrich_llm_links_followed`, `deep_enrich_success`.
+- `AGENT_DEEP_ENRICH_AUTO` (default **false**, admin-toggleable) runs ONE
+  bounded enrich (depth 1, 5 pages) for the top supplier with empty contacts
+  after a search answer. Trade-off: answers can take ~30s longer and spend
+  extra extraction tokens; same cooldowns apply.
+
+### Entity links + side panel in chat (R14)
+
+The unified contract now carries `result_refs: [{kind, id, label}]` (ids match
+`result`; suppliers and discovery runs; both tool modes + the error contract).
+The Ask page renders them as chips under the answer; clicking opens a
+Claude-style right-hand drawer with a compact supplier card or live discovery
+run status (existing endpoints only). The drawer is URL-aware:
+`/ask?panel=supplier:<id>` is shareable and survives reload; on mobile it is a
+full-screen sheet and the chat stays mounted underneath.
+
+### Admin panel (R15)
+
+`/admin` (role `admin`; managers/buyers get 403 on every `/admin/*` endpoint):
+
+- **Users** — list (email, role, verified, created, last login, active), role
+  change (buyer/manager/admin), password reset via email (R16 SMTP,
+  `/reset-password?token=…`), activate/deactivate (deactivated login →
+  `403 account_disabled`). No hard delete in v1; an admin cannot demote or
+  deactivate themselves.
+- **Discovery runs** — status-filterable table with phase/heartbeat (R18),
+  token spend and duration; **re-run** creates a new run attributed to the
+  admin; **cancel** arms the R18 cancel token (202; the worker stops at the
+  next checkpoint).
+- **Backups** — one line: newest dump filename, timestamp, size, sha256 status.
+- **Runtime settings** — the whitelisted knob list (type + range validated
+  server-side; violations → 422) stored in `runtime_settings` with a full
+  `runtime_settings_history` audit (key, old, new, who, when). Values take
+  effect LIVE in every process (api/worker/scheduler refresh the settings
+  singleton at job/tick start), e.g. changing
+  `DISCOVER_CLASSIFIER_MIN_CONFIDENCE` 0.3→0.4 is visible in the next run's
+  log line.
+
+### Buyer discovery requests (R17)
+
+Buyers never start discovery directly:
+
+- `POST /discover` as a buyer → `403` (managers/admins keep direct start).
+- The agent's `propose_discovery` for a buyer creates a `discovery_requests`
+  row (status `pending`) instead of the manager confirm loop; the answer says
+  the request was sent to a manager. `start_discovery` refuses for buyers at
+  the tool layer; `get_discovery_status` is read-only and scoped to the
+  buyer's own runs.
+- `POST /discover/requests` queues one too — rate-limited per user
+  (`DISCOVERY_REQUEST_COOLDOWN_SECONDS`, default 3600 → 429 with
+  `retry_after_seconds`; the agent path arms the same key).
+- Admin panel → "Запросы на поиск": pending first, **approve** (creates the
+  run attributed to the requester, sets `run_id`, status `started`) or
+  **reject** with a reason (`review_note`). Buyers track their requests in the
+  account page ("Мои запросы") and poll `GET /discover/{run_id}`.
+
+### Run cancellation + observability (R18)
+
+A `RunContext` (contextvar) travels with every discovery/crawl/enrich job.
+At every checkpoint — **between discovery rounds, between crawl pages, before
+every LLM call** — it publishes `stats.phase` +
+`stats.last_heartbeat_at` (atomic `jsonb_set`) and raises when the run's
+cancel token exists (`run:cancel:{run_id}` in Redis, TTL = the run's max
+lifetime) or the wall-clock deadline is exhausted. In-flight HTTP fetches
+finish (best-effort); nothing new starts. On cancel: `status='cancelled'`,
+`finished_at`, `stats.cancelled_at_phase`, one log line
+(`cancel observed phase=…`). Admin cancel (R15) arms the same token → 202.
+
+The scheduler's stale-run reaper closes Q-018: runs in `pending`/`running`
+whose heartbeat (or, if they never heartbeated, `started_at`) is older than
+`RUN_STALE_SECONDS` (default 900) become `failed` with
+`stats.error='stale_worker'` — a worker dying mid-job no longer strands a run
+in `running` forever.
+
+
 ---
 
 ## Trade-offs (deliberate, documented)
