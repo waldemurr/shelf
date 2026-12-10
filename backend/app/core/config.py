@@ -156,6 +156,18 @@ class Settings(BaseSettings):
     QUEUE_BACKEND: str = "redis_arq"
     QUEUE_LAG_PAUSE_THRESHOLD: int = 1000
 
+    # ---- Backup (pg_dump service, app/services/backup.py) ----
+    # ---- Backup (pg_dump service, app/services/backup.py) ----
+    BACKUP_ENABLED: bool = True
+    # Dump destination; compose mounts the `backups` volume here (rw).
+    BACKUP_DIR: str = "/backups"
+    # Keep the newest N dumps; older ones (and their .sha256 sidecars) are pruned.
+    BACKUP_RETENTION_COUNT: int = 14
+    BACKUP_TIMEOUT_SECONDS: int = 1800
+    # Daily arq-cron schedule (UTC) for job_backup, inside the worker container.
+    BACKUP_CRON_HOUR: int = 3
+    BACKUP_CRON_MINUTE: int = 0
+
     SEED_SUPPLIERS_PATH: str = "data/seed_suppliers.csv"
     SEED_CATEGORIES_PATH: str = "data/categories.csv"
 

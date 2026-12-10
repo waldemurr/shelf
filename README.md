@@ -60,6 +60,23 @@ Seed the curated dataset:
 docker compose exec api python -m app.scripts.seed
 ```
 
+### Backups
+
+`pg_dump` runs inside the worker container on an arq cron schedule (daily at
+`BACKUP_CRON_HOUR`:`BACKUP_CRON_MINUTE` UTC). Dumps land in the `backups` volume with
+`.sha256` sidecars; retention keeps the newest `BACKUP_RETENTION_COUNT` dumps and prunes the
+rest (sidecars included). On-demand operations:
+
+```bash
+docker compose exec worker python -m app.scripts.backup            # take a backup now
+docker compose exec worker python -m app.scripts.backup --list     # list dumps + sizes
+docker compose exec worker python -m app.scripts.backup --prune    # apply retention
+docker compose exec worker python -m app.scripts.backup --restore /backups/<file>.dump
+```
+
+Restore is CLI-only (never scheduled) and asks for confirmation unless `--yes`.
+Set `BACKUP_ENABLED=false` to drop the schedule; the CLI keeps working.
+
 ---
 
 ## LLM providers

@@ -3,9 +3,11 @@ from __future__ import annotations
 import logging
 
 from arq.connections import RedisSettings
+from arq.cron import cron
 
 from app.core.config import settings
 from app.workers.tasks import (
+    job_backup,
     job_crawl,
     job_crawl_result,
     job_discover,
@@ -40,6 +42,21 @@ class WorkerSettings:
     # long-running; a 120s timeout silently cancels it mid-run.
     job_timeout = 1800
     keep_result = 3600
+    # Daily pg_dump backup (UTC), scheduled inside the worker container.
+    # BACKUP_ENABLED=false removes the schedule entirely; on-demand backups
+    # stay available via app.scripts.backup.
+    cron_jobs = (
+        [
+            cron(
+                job_backup,
+                name="job_backup",
+                hour=settings.BACKUP_CRON_HOUR,
+                minute=settings.BACKUP_CRON_MINUTE,
+            )
+        ]
+        if settings.BACKUP_ENABLED
+        else []
+    )
 
     async def on_startup(self):
         # R11: taxonomy re-seed on boot (idempotent; refreshes synonyms from the

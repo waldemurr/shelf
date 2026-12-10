@@ -47,6 +47,8 @@ services:
     volumes:
       # seed data (categories taxonomy) for the on-boot re-seed (R11)
       - ./data:/app/data:ro
+      # pg_dump backups (app/services/backup.py); worker writes, humans read
+      - backups:/backups
     extra_hosts:
       - "host.docker.internal:host-gateway"  # lets containers reach LLMs on the host
 
@@ -69,6 +71,8 @@ services:
       - camoufox_data:/home/app/.cache/camoufox
       # seed data (categories taxonomy) for the on-boot re-seed (R11)
       - ./data:/app/data:ro
+      # pg_dump backups (app/services/backup.py); the daily cron job writes here
+      - backups:/backups
     extra_hosts:
       - "host.docker.internal:host-gateway"  # lets containers reach LLMs on the host
 
@@ -112,3 +116,4 @@ volumes:
   pgdata:
   redisdata:
   camoufox_data:
+  backups:

@@ -462,3 +462,15 @@ async def job_index(ctx, payload: dict):
 
 async def job_dlq(ctx, payload: dict):
     logger.error("dlq", extra={"payload": payload})
+
+
+async def job_backup(ctx, payload: dict | None = None):
+    """Scheduled pg_dump backup (arq cron inside the worker; see cron_jobs).
+
+    Cron jobs are enqueued without a payload, hence the default. On-demand
+    backups go through `python -m app.scripts.backup` instead.
+    """
+    from app.services.backup import run_backup
+
+    result = await run_backup()
+    return {"ok": True, "path": str(result.path), "size_bytes": result.size_bytes}
