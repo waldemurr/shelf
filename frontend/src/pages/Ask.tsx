@@ -18,6 +18,7 @@ import {
 } from "../api";
 import type { AgentFolder, AgentResponse, AgentSession } from "../api";
 import { Spinner } from "../components/Spinner";
+import MarkdownText from "../components/MarkdownText";
 
 type Exchange = { q: string; a: string | null; error?: string };
 
@@ -374,7 +375,8 @@ export default function Ask() {
                       <Spinner className="h-3 w-3" /> {t("ask.thinking")}
                     </span>
                   ) : (
-                    <span className="whitespace-pre-line">{x.a}</span>
+                    // R12: agent rationale/messages are LLM free text — markdown
+                    <MarkdownText text={x.a} className="text-slate-700" />
                   )}
                 </div>
               </div>

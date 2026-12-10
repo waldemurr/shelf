@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { fetchSupplier } from "../api";
 import { useAuth } from "../auth";
 import CardEditor from "../components/CardEditor";
+import MarkdownText from "../components/MarkdownText";
 import { Spinner } from "../components/Spinner";
 import { CompletenessBadge } from "../components/badges";
 import OffersPanel from "../components/OffersPanel";
@@ -144,7 +145,8 @@ export default function SupplierDetail() {
           </div>
         </div>
         {s.description && (
-          <p className="mt-3 whitespace-pre-line text-sm text-slate-700">{s.description}</p>
+          // R12: LLM-originated description renders as sanitized markdown
+          <MarkdownText text={s.description} className="mt-3 text-sm text-slate-700" />
         )}
       </div>
 

@@ -76,4 +76,39 @@
   .badge {
     @apply inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium;
   }
+
+  /* R12: sanitized-markdown output (agent rationale/messages, descriptions, notes) */
+  .markdown-text > :first-child { margin-top: 0; }
+  .markdown-text > :last-child { margin-bottom: 0; }
+  .markdown-text p { @apply my-2 leading-relaxed; }
+  .markdown-text h1, .markdown-text h2, .markdown-text h3,
+  .markdown-text h4, .markdown-text h5, .markdown-text h6 {
+    @apply my-3 font-semibold text-slate-900 dark:text-slate-100;
+  }
+  .markdown-text h1 { @apply text-lg; }
+  .markdown-text h2 { @apply text-base; }
+  .markdown-text h3 { @apply text-sm; }
+  .markdown-text h4, .markdown-text h5, .markdown-text h6 { @apply text-sm; }
+  .markdown-text ul { @apply my-2 list-disc space-y-1 pl-5; }
+  .markdown-text ol { @apply my-2 list-decimal space-y-1 pl-5; }
+  .markdown-text li { @apply leading-relaxed; }
+  .markdown-text strong { @apply font-semibold text-slate-900 dark:text-slate-100; }
+  .markdown-text em { @apply italic; }
+  .markdown-text del, .markdown-text s { @apply line-through; }
+  .markdown-text code {
+    @apply rounded bg-slate-100 px-1 py-0.5 font-mono text-[0.85em] text-slate-800;
+  }
+  .markdown-text pre {
+    @apply my-2 overflow-x-auto rounded-lg bg-slate-100 p-3 font-mono text-xs text-slate-800;
+  }
+  .markdown-text pre code { @apply bg-transparent p-0; }
+  .markdown-text blockquote {
+    @apply my-2 border-l-4 border-slate-200 pl-3 text-slate-500 dark:border-slate-700;
+  }
+  .markdown-text table { @apply my-2 w-full border-collapse text-sm; }
+  .markdown-text th, .markdown-text td {
+    @apply border border-slate-200 px-2 py-1 text-left align-top dark:border-slate-700;
+  }
+  .markdown-text th { @apply bg-slate-50 font-medium dark:bg-slate-800; }
+  .markdown-text hr { @apply my-3 border-slate-200 dark:border-slate-700; }
 }

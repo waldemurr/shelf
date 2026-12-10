@@ -13,4 +13,10 @@ export default defineConfig({
       },
     },
   },
+  // R12: component tests (sanitize policy, link/table rendering)
+  test: {
+    environment: "jsdom",
+    globals: true,
+    include: ["src/**/*.test.{ts,tsx}"],
+  },
 });

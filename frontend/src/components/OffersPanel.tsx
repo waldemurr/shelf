@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { createOffer, fetchOfferHistory, fetchOffers, revertOffer, updateOffer } from "../api";
 import type { Offer, OfferInput, PriceTier } from "../types";
+import MarkdownText from "./MarkdownText";
 
 const FRESHNESS_CLASS: Record<Offer["freshness"], string> = {
   green: "bg-emerald-50 text-emerald-700",
@@ -203,7 +204,8 @@ export default function OffersPanel({ supplierId, isManager }: { supplierId: str
               </span>
             )}
           </div>
-          {o.notes && <div className="mt-1 text-sm text-slate-500">{o.notes}</div>}
+          {/* R12: offer notes can originate from the LLM — sanitized markdown */}
+          {o.notes && <MarkdownText text={o.notes} className="mt-1 text-sm text-slate-500" />}
           {isManager && (
             <div className="mt-2 flex gap-3 text-xs">
               <button onClick={() => setEditing(o)} className="text-sky-700 hover:underline">
