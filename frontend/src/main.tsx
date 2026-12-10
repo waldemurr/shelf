@@ -12,6 +12,7 @@ import Discover from "./pages/Discover";
 import Ask from "./pages/Ask";
 import Account from "./pages/Account";
 import Auth from "./pages/Auth";
+import VerifyEmail from "./pages/VerifyEmail";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -61,6 +62,8 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
                 }
               />
               <Route path="/auth" element={<Auth />} />
+              {/* R16: verification email link target (public, signs in on success). */}
+              <Route path="/verify-email" element={<VerifyEmail />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Layout>

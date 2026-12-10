@@ -222,6 +222,15 @@ class User(Base):
     locale: Mapped[str] = mapped_column(String(8), default="ru")
     role: Mapped[str] = mapped_column(String(16), default="buyer")  # buyer | manager
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # R16: registration verification (Mailtrap SMTP). Only the SHA-256 hash of
+    # the single-use token is stored; the raw token lives in the email link.
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    email_verification_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    email_verification_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class UserNote(Base):

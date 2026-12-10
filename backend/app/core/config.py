@@ -20,6 +20,24 @@ class Settings(BaseSettings):
     JWT_ACCESS_TTL_MIN: int = 60
     JWT_REFRESH_TTL_DAYS: int = 30
 
+    # ---- Email (R16: Mailtrap SMTP, registration verification) ----
+    # Empty SMTP_HOST disables sending (dev stacks); failures never crash
+    # registration — resend covers them.
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 2525  # Mailtrap sandbox default
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM: str = "ShelfSense <no-reply@shelfsense.test>"
+    # True = STARTTLS (Mailtrap 2525); set False for a plain local relay.
+    SMTP_TLS: bool = True
+    EMAIL_VERIFICATION_REQUIRED: bool = True
+    EMAIL_VERIFICATION_TTL_SECONDS: int = 86400
+    # resend-verification per email (R16): 3 per hour.
+    EMAIL_VERIFICATION_RESEND_LIMIT: int = 3
+    EMAIL_VERIFICATION_RESEND_WINDOW_SECONDS: int = 3600
+    # Public web origin used inside verification links.
+    FRONTEND_URL: str = "http://localhost:8510"
+
     # ---- LLM provider (any OpenAI-compatible Chat Completions endpoint) ----
     # Required: base URL + API key (dummy ok for local servers) + model name.
     LLM_BASE_URL: str = ""  # e.g. https://openrouter.ai/api/v1, http://localhost:8006/v1

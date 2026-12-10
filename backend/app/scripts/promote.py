@@ -20,6 +20,8 @@ async def promote(email: str) -> None:
             print(f"user not found: {email}")
             sys.exit(1)
         user.role = "manager"
+        # ops-managed accounts bypass mailbox verification (R16)
+        user.email_verified = True
         await db.commit()
         print(f"{email} is now a manager")
 

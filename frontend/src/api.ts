@@ -66,13 +66,35 @@ export async function loginRequest(email: string, password: string): Promise<str
   return data.access_token;
 }
 
-export async function registerRequest(email: string, password: string, locale: string): Promise<string> {
-  const { data } = await api.post<{ access_token: string }>("/auth/register", {
+export async function registerRequest(
+  email: string,
+  password: string,
+  locale: string,
+): Promise<string | { verification_required: true; email: string }> {
+  // R16: 201 = immediate access token (verification off); 202 = check email.
+  const { data, status } = await api.post<
+    | { access_token: string }
+    | { verification_required: true; email: string }
+  >("/auth/register", {
     email,
     password,
     locale,
   });
-  return data.access_token;
+  if (status === 202 || "verification_required" in data) return data as { verification_required: true; email: string };
+  return (data as { access_token: string }).access_token;
+}
+
+/** R16: consume the single-use token from the verification email link. */
+export async function verifyEmailRequest(
+  token: string,
+): Promise<{ access_token: string; email: string; role: string }> {
+  const { data } = await api.post("/auth/verify-email", { token });
+  return data;
+}
+
+/** R16: re-send the verification email (rate-limited server-side, 3/hour). */
+export async function resendVerificationRequest(email: string): Promise<void> {
+  await api.post("/auth/resend-verification", { email });
 }
 
 export async function fetchMe(): Promise<Me> {

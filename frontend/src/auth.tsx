@@ -3,15 +3,28 @@ import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { fetchMe, getToken, loginRequest, registerRequest, setToken } from "./api";
+import {
+  fetchMe,
+  getToken,
+  loginRequest,
+  registerRequest,
+  setToken,
+  verifyEmailRequest,
+} from "./api";
 import type { Me } from "./types";
+
+type RegisterResult =
+  | { verificationRequired: false }
+  | { verificationRequired: true; email: string };
 
 type AuthContextValue = {
   token: string | null;
   user: Me | null;
   mePending: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string) => Promise<RegisterResult>;
+  /** R16: consume the single-use token from the email link, then sign in. */
+  completeEmailVerification: (token: string) => Promise<void>;
   logout: () => void;
 };
 
@@ -44,10 +57,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await qc.invalidateQueries();
   }
 
-  async function register(email: string, password: string) {
+  async function register(email: string, password: string): Promise<RegisterResult> {
     const t = await registerRequest(email, password, i18n.language.slice(0, 2));
+    if (typeof t !== "string") {
+      // R16: verification required — no access token until the email is confirmed
+      return { verificationRequired: true, email: t.email };
+    }
     setToken(t);
     setTok(t);
+    await qc.invalidateQueries();
+    return { verificationRequired: false };
+  }
+
+  async function completeEmailVerification(token: string) {
+    const res = await verifyEmailRequest(token);
+    setToken(res.access_token);
+    setTok(res.access_token);
     await qc.invalidateQueries();
   }
 
@@ -65,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         mePending: token !== null && meQuery.isPending,
         login,
         register,
+        completeEmailVerification,
         logout,
       }}
     >
