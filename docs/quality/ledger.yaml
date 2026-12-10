@@ -186,7 +186,9 @@ findings:
     so `alembic upgrade head` creates no schema and auth/register fails on missing tables. Verified by:
     curl -s -X POST http://localhost:8502/auth/register -d ''{"email":"t@t.ru","password":"secret123"}''
     returns connection error / 500 while the api container is down.'
-  status: fix-proposed
+  status: verified
+  verified_by: 'verifier 2026-12-09 (incidental, isolated fresh stack): empty-volume compose project shelfsense-verify
+    boots cleanly — alembic chain to a9c4e7b1d2f8, api healthy, register 201, login 200 (HEAD 50b520c)'
   fix_commit: edcafc8
   test: 'docker compose up -d --build && docker logs shelf_sense-api-1 (clean uvicorn startup); curl -s
     -X POST http://localhost:8502/auth/register -H ''Content-Type: application/json'' -d ''{"email":"t@t.ru","password":"secret123"}''
@@ -207,7 +209,10 @@ findings:
     be longer than 72 bytes, truncate manually if necessary`. Known incompatibility: passlib 1.7.4 expects
     bcrypt <4.1 (which still silently truncates); requirements.txt had `passlib[bcrypt]==1.7.*` with no
     upper bound on bcrypt. Fix: pin bcrypt==4.0.1 next to passlib in backend/requirements.txt.'
-  status: fix-proposed
+  status: verified
+  verified_by: 'verifier 2026-12-09 (incidental, isolated fresh stack): register 201, duplicate register
+    409 (no 500); bcrypt==4.0.1 installed in the api container, pin >=4.0.1,<4.1 in pyproject.toml (HEAD
+    50b520c)'
   fix_commit: edcafc8
   test: 'curl -s -X POST http://localhost:8502/auth/register -H ''Content-Type: application/json'' -d
     ''{"email":"t@t.ru","password":"secret123"}'' -> 201; repeat -> 409'
@@ -228,7 +233,10 @@ findings:
     came from the unrelated scheduled crawl without run_id, so the run also lost its enrichment stats
     for that source). Reproduction: backend/tests/test_discovery_stats.py::test_crawl_enqueue_after_source_commit
     (fails before the fix — the enqueue spy sees no committed source row).'
-  status: fix-proposed
+  status: verified
+  verified_by: 'verifier 2026-12-09: commit-before-enqueue present at HEAD (discovery.py, d5b584a); regression
+    test green in the 216-test suite; live isolated discovery run 12174a80: 12/12 crawl jobs done, zero
+    FK violations (HEAD 50b520c)'
   fix_commit: d5b584a
   test: backend/tests/test_discovery_stats.py::test_crawl_enqueue_after_source_commit
   found_by: r6a-live-verification
@@ -279,7 +287,10 @@ findings:
     JSON serializable at backend/app/ai/agent.py:519 in _run_native — json.dumps(result) on the search_suppliers
     tool message; price_value/rating/data_completeness are Numeric columns -> Decimal. Regression test
     (fails on pre-fix code with the same TypeError): backend/tests/test_agent_json.py::test_agent_ask_search_with_decimal_price_returns_200'
-  status: fix-proposed
+  status: verified
+  verified_by: 'verifier 2026-12-09: worktree@8816407 with agent.py reverted fails with the exact Decimal
+    TypeError; with the fix the test passes; live isolated stack (HEAD 50b520c): POST /agent/ask returns
+    200 with data_completeness (Numeric->Decimal) serialized in every item'
   fix_commit: 8816407
   test: backend/tests/test_agent_json.py::test_agent_ask_search_with_decimal_price_returns_200
   found_by: fixer-20261209
@@ -291,21 +302,24 @@ findings:
   kind: bug
   title: 'agent has no conversation memory: history never reaches the LLM and the discovery-confirm loop
     cannot restore the pending proposal'
-  evidence: "Reproduced by inspection on master@0109978 plus a failing test (backend/tests/test_agent_context.py,
+  evidence: 'Reproduced by inspection on master@0109978 plus a failing test (backend/tests/test_agent_context.py,
     added with the fix, fails on main): 1. _run_native (backend/app/ai/agent.py:556) builds messages from
     scratch every request: only [system, current user query]. run_agent has no history parameter, so prior
     turns stored in agent_messages are never read back. 2. /agent/ask (backend/app/api/routers/agent.py:66)
     uses session_id ONLY for persist_exchange; stored history is never loaded into context. 3. Confirm
     flow: frontend Ask.tsx sends bare confirm_discovery=true; the _run_native system injection (agent.py:548)
-    says \"call start_discovery with the same query\" but the proposal (query/region) is not in context,
-    so the model must re-ask: user asks \"где купить кондитерские изделия в Орше?\", agent proposes, user
-    says \"запускай\", agent replies \"у меня нет описания запроса\" — infinite loop. The proposal IS
-    persisted (result_ref kind=discovery_proposal, agent_history.py:329) but never retrieved. 4. _run_fallback
-    (agent.py:651) is a single chat_json with only the current query; _extract_filters (agent.py:191)
-    sees only the current message and yields garbage filters for \"да\"."
-  status: fix-proposed
+    says "call start_discovery with the same query" but the proposal (query/region) is not in context,
+    so the model must re-ask: user asks "где купить кондитерские изделия в Орше?", agent proposes, user
+    says "запускай", agent replies "у меня нет описания запроса" — infinite loop. The proposal IS persisted
+    (result_ref kind=discovery_proposal, agent_history.py:329) but never retrieved. 4. _run_fallback (agent.py:651)
+    is a single chat_json with only the current query; _extract_filters (agent.py:191) sees only the current
+    message and yields garbage filters for "да".'
+  status: verified
+  verified_by: 'verifier 2026-12-09: worktree@0d28ee4 with app files reverted fails (bare confirm reaches
+    filter-extraction, proposal absent); with the fix the test passes; live: bare ''запускай'' + confirm_discovery=true
+    on session e171ff61 started run 841732d3 with the original proposal query/region (HEAD 50b520c)'
   fix_commit: 0d28ee4
-  test: 'backend/tests/test_agent_context.py::test_confirm_starts_run_with_proposal_query_and_region'
+  test: backend/tests/test_agent_context.py::test_confirm_starts_run_with_proposal_query_and_region
   found_by: auditor-20261209
   found_at: 2026-12-09
 
@@ -313,8 +327,8 @@ findings:
   module: backend/app/api/routers/suppliers.py
   severity: medium
   kind: contract
-  title: 'supplier search is naive ILIKE only; README/tech_spec promise pg_trgm + tsvector + SearchBackend
-    seam, no semantic (embedding) search exists'
+  title: supplier search is naive ILIKE only; README/tech_spec promise pg_trgm + tsvector + 
+    SearchBackend seam, no semantic (embedding) search exists
   evidence: 'backend/app/api/routers/suppliers.py:81 filters q by Supplier.name.ilike("%q%") OR description.ilike("%q%")
     — substring match only: "кондитерские изделия" never matches a description saying "торты и пирожные",
     morphology is ignored, ranking is just data_completeness/created_at (tech_spec.md:125 promises score
@@ -323,10 +337,68 @@ findings:
     + tsvector GIN — no extension, no tsvector column, no trgm index exist in any migration. README.md:447
     promises a SearchBackend interface — absent. grep -rn "embedding" backend/app -> no hits. bge-m3 embedder
     (1024 dims, OpenAI-compatible on :8007) is available but unused.'
-  status: fix-proposed
+  status: verified
+  verified_by: 'verifier 2026-12-09: worktree@02d47fd with backend/app reverted fails (Supplier.search_text
+    missing); with the fix the test passes; live: GET /suppliers?q=сахар -> search_mode=hybrid with semantic
+    recall (candy factories for ''сахар''), pgvector/tsvector/trgm indexes from a9c4e7b1d2f8, 31/31 cards
+    embedded (HEAD 50b520c)'
   fix_commit: 02d47fd
-  test: 'backend/tests/test_search.py::test_hybrid_recalls_semantically_and_fuses'
+  test: backend/tests/test_search.py::test_hybrid_recalls_semantically_and_fuses
   found_by: auditor-20261209
+  found_at: 2026-12-09
+
+- id: Q-017
+  module: backend/app/workers/settings.py
+  severity: low
+  kind: bug
+  title: worker on_startup category re-seed races initial migrations on a fresh stack 
+    (UndefinedTableError, skipped)
+  evidence: 'Fresh isolated compose project (shelfsense-verify, empty volume), 2026-12-09. docker logs
+    shelfsense-verify-worker-1 at startup: "category re-seed skipped: asyncpg.exceptions.UndefinedTableError:
+    relation \"categories\" does not exist" (SELECT ... FROM categories WHERE name_en=''Ingredients'').
+    The worker depends_on only postgres-healthy; the api container runs `alembic upgrade head` after `up`,
+    so on a fresh stack the worker re-seed always runs before the schema exists. Final state is fine only
+    because the api lifespan re-seeds after migrations — the worker-side guarantee is silently lost (and
+    worker-only deployments get no taxonomy at all). Repro: docker compose -p <fresh> up -d postgres redis
+    api worker scheduler on an empty volume; grep ''re-seed skipped'' in worker logs. Fix owner: R11 (boot
+    re-seed wiring — run after a schema check or make the worker wait for alembic).'
+  status: open
+  found_by: verifier-20261209
+  found_at: 2026-12-09
+
+- id: Q-018
+  module: backend/app/workers/discovery.py
+  severity: low
+  kind: bug
+  title: discovery run rows strand in status=running forever if the worker dies mid-job (no 
+    reaper/timeout)
+  evidence: 'Isolated stack, 2026-12-09. Run b2504bd0-3865-463a-80d7-4ab9c2cf6067 was POSTed /discover,
+    job_discover started (stage=collect in worker logs), the worker container was restarted mid-job. After
+    restart the arq job is gone (not re-driven), but the run row still says status=running — GET /discover/{id}
+    reports "running" indefinitely (observed for 30+ min across polls). Nothing requeues, times out, or
+    fails stale runs, so the UI zero-result/diagnosis contract never fires for that run. Repro: start
+    a discovery run, docker restart the worker while stage=collect is in the logs, poll GET /discover/{run_id}
+    — stays running forever. Fix owner: R11 (run lifecycle — a startup sweep marking orphaned running
+    runs as failed, or a job-level timeout that finalizes stats).'
+  status: open
+  found_by: verifier-20261209
+  found_at: 2026-12-09
+
+- id: Q-019
+  module: docs/reports/improvements-r8-r11.md
+  severity: low
+  kind: docs
+  title: R9 report's merge-survivor wording is inverted ("merge keeps the URL-supplier" — live 
+    behavior keeps the PATCHed card)
+  evidence: 'docs/reports/improvements-r8-r11.md (Honest weaknesses): "Merge keeps the URL-supplier as
+    the survivor". Live isolated-stack run 2026-12-09: PATCH /suppliers/{velmi-425469bf} website=<orion-group
+    URL> merge=true → the PATCHed card (Вельми) survived and absorbed the other card''s children (4 contacts
+    incl. the reassigned info@orion-group.by, 2 categories); the URL-owner (Орионсвит ee4750e4) was DELETED;
+    merge rows written on both cards (supplier_card_history seq 5/6, action=merge). Code matches the intended
+    behavior (supplier_admin.py:153 merge_cards(keep=<patched>, duplicate=<collision>)); only the report
+    sentence is backwards. Fix owner: R9 docs — one-line reword (no code change).'
+  status: open
+  found_by: verifier-20261209
   found_at: 2026-12-09
 
 hypotheses:
