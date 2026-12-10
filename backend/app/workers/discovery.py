@@ -21,6 +21,15 @@ from app.fetchers.http import HttpFetcher
 from app.queue.redis_arq import queue
 from app.queue.topics import CRAWL_REQUESTS
 from app.workers.pipeline import register_discovered_source
+from app.workers.run_context import (
+    RunContext,
+    RunCancelled,
+    current_run as current_run_ctx,
+    finalize_cancelled,
+    maybe_checkpoint,
+    reset_run_context,
+    set_run_context,
+)
 
 logger = logging.getLogger(__name__)
 _http = HttpFetcher()
@@ -455,6 +464,8 @@ async def _process_candidates(
             state["reasons"].append(f"fetch failed: {u}")
             state["rejection_reasons"]["fetch failed"] += 1
             continue
+        # R18: checkpoint before every LLM call (cancel + heartbeat)
+        await maybe_checkpoint("classify")
         try:
             result = await (client or llm).chat_json(
                 "classifier",
@@ -654,6 +665,8 @@ async def generate_seed_sites(region: str | None, count: int, client=None) -> li
 
 
 async def try_seed_sites(db, run_id: str, state: dict, seen: set[str], client=None) -> None:
+    # R18: the seed phase heartbeats and honours the cancel token
+    await maybe_checkpoint("seed")
     """Verify LLM-suggested supplier domains by fetching + classifying homepages."""
     domains = await generate_seed_sites(
         state["region"],
@@ -693,128 +706,149 @@ async def run_discovery(run_id: str):
         run.status = "running"
         await db.commit()
 
-        # R4: user-owned runs run on the user's LLM key; scheduled runs on the
-        # system key. Budget exhaustion fails the run loudly (no silent switch).
+        # R18: cancellation + heartbeat context travels with the whole job
+        ctx = RunContext(run_id)
+        ctx_token = set_run_context(ctx)
         try:
-            client, config = await resolve_client(db, run.user_id, task="discovery")
-        except BYOBudgetExceeded as e:
-            run.status = "failed"
-            run.stats = {"error": str(e), "byo_budget_exceeded": True}
-            run.finished_at = datetime.now(UTC)
-            await db.commit()
-            stop_usage_tracking()
-            logger.error("discovery[%s]: BYO budget exceeded: %s", run_id, e)
-            return
-        if config is not None:
-            logger.info(
-                "discovery[%s]: using user-owned LLM config %s (%s)",
-                run_id,
-                config.id,
-                config.model,
-            )
 
-        seen: set[str] = set()
-        state = new_run_state(run.query, run.region)
-        if config is not None:
-            state["byo_key"] = True  # attribution: this run burned the user's tokens
-        # R11: "карамель Орша" names a city but no region — expand it once so
-        # every SERP query (and its reformulations) carries the region term.
-        effective_query, expansion = expand_city_region(run.query)
-        if expansion:
-            state["region_expanded_from_city"] = expansion
-            logger.info(
-                "discovery[%s]: stage=expand city=%s -> region=%s (effective_query=%r)",
-                run_id,
-                expansion["city"],
-                expansion["region"],
-                effective_query,
-            )
-        queries = [effective_query]
-        rounds_done = 0
-        for round_no in range(1, settings.DISCOVER_MAX_ROUNDS + 1):
-            rounds_done = round_no
-            round_rejected_before = state["rejected"]
-            round_sources_before = state["sources_found"]
-            diag = new_round_diag(round_no, queries)
-            state["diagnosis_rounds"].append(diag)
-            for qi, q in enumerate(queries, 1):
+            # R4: user-owned runs run on the user's LLM key; scheduled runs on the
+            # system key. Budget exhaustion fails the run loudly (no silent switch).
+            try:
+                client, config = await resolve_client(db, run.user_id, task="discovery")
+            except BYOBudgetExceeded as e:
+                run.status = "failed"
+                run.stats = {"error": str(e), "byo_budget_exceeded": True}
+                run.finished_at = datetime.now(UTC)
+                await db.commit()
+                stop_usage_tracking()
+                logger.error("discovery[%s]: BYO budget exceeded: %s", run_id, e)
+                return
+            if config is not None:
                 logger.info(
-                    "discovery[%s]: round=%d query=%d/%d %r", run_id, round_no, qi, len(queries), q
+                    "discovery[%s]: using user-owned LLM config %s (%s)",
+                    run_id,
+                    config.id,
+                    config.model,
                 )
-                try:
-                    urls = await _candidate_urls(q, run.region)
-                except Exception as e:
-                    logger.exception("discovery[%s]: stage=collect failed: %s", run_id, e)
-                    urls = []
+
+            seen: set[str] = set()
+            state = new_run_state(run.query, run.region)
+            if config is not None:
+                state["byo_key"] = True  # attribution: this run burned the user's tokens
+            # R11: "карамель Орша" names a city but no region — expand it once so
+            # every SERP query (and its reformulations) carries the region term.
+            effective_query, expansion = expand_city_region(run.query)
+            if expansion:
+                state["region_expanded_from_city"] = expansion
                 logger.info(
-                    "discovery[%s]: stage=collect done round=%d query=%r urls=%d",
+                    "discovery[%s]: stage=expand city=%s -> region=%s (effective_query=%r)",
+                    run_id,
+                    expansion["city"],
+                    expansion["region"],
+                    effective_query,
+                )
+            queries = [effective_query]
+            rounds_done = 0
+            for round_no in range(1, settings.DISCOVER_MAX_ROUNDS + 1):
+                # R18: cancel is observed BETWEEN ROUNDS
+                await maybe_checkpoint("collect")
+                rounds_done = round_no
+                round_rejected_before = state["rejected"]
+                round_sources_before = state["sources_found"]
+                diag = new_round_diag(round_no, queries)
+                state["diagnosis_rounds"].append(diag)
+                for qi, q in enumerate(queries, 1):
+                    logger.info(
+                        "discovery[%s]: round=%d query=%d/%d %r", run_id, round_no, qi, len(queries), q
+                    )
+                    try:
+                        urls = await _candidate_urls(q, run.region)
+                    except Exception as e:
+                        logger.exception("discovery[%s]: stage=collect failed: %s", run_id, e)
+                        urls = []
+                    logger.info(
+                        "discovery[%s]: stage=collect done round=%d query=%r urls=%d",
+                        run_id,
+                        round_no,
+                        q,
+                        len(urls),
+                    )
+                    await _process_candidates(db, run_id, urls, seen, state, client=client, diag=diag)
+                    if state["sources_found"] >= settings.DISCOVER_TARGET_SOURCES:
+                        break
+                state["queries_tried"].extend(queries)
+
+                logger.info(
+                    "discovery[%s]: round=%d done accepted=%d rejected=%d total_sources=%d/%d "
+                    "diag=%s",
                     run_id,
                     round_no,
-                    q,
-                    len(urls),
+                    state["sources_found"] - round_sources_before,
+                    state["rejected"] - round_rejected_before,
+                    state["sources_found"],
+                    settings.DISCOVER_TARGET_SOURCES,
+                    {k: v for k, v in diag.items() if k != "queries"},
                 )
-                await _process_candidates(db, run_id, urls, seen, state, client=client, diag=diag)
                 if state["sources_found"] >= settings.DISCOVER_TARGET_SOURCES:
                     break
-            state["queries_tried"].extend(queries)
+                if round_no < settings.DISCOVER_MAX_ROUNDS:
+                    await maybe_checkpoint("classify")
+                    queries = await generate_queries(
+                        effective_query,
+                        run.region,
+                        state["reasons"],
+                        settings.DISCOVER_QUERIES_PER_ROUND,
+                    )
+                    if not queries:
+                        logger.warning("discovery[%s]: no reformulated queries; stopping", run_id)
+                        break
 
-            logger.info(
-                "discovery[%s]: round=%d done accepted=%d rejected=%d total_sources=%d/%d "
-                "diag=%s",
-                run_id,
-                round_no,
-                state["sources_found"] - round_sources_before,
-                state["rejected"] - round_rejected_before,
-                state["sources_found"],
-                settings.DISCOVER_TARGET_SOURCES,
-                {k: v for k, v in diag.items() if k != "queries"},
-            )
-            if state["sources_found"] >= settings.DISCOVER_TARGET_SOURCES:
-                break
-            if round_no < settings.DISCOVER_MAX_ROUNDS:
-                queries = await generate_queries(
-                    effective_query,
-                    run.region,
-                    state["reasons"],
-                    settings.DISCOVER_QUERIES_PER_ROUND,
+            # Search engines exhausted and still nothing usable: ask the LLM for known
+            # supplier domains directly and verify them (fetch + classify).
+            if state["sources_found"] < settings.DISCOVER_TARGET_SOURCES:
+                await try_seed_sites(db, run_id, state, seen, client=client)
+
+            if state["sources_found"] == 0:
+                logger.warning(
+                    "discovery[%s]: stage=summary sources_found=0 rounds=%d candidates=%d "
+                    "rejected=%d reasons=%s",
+                    run_id,
+                    settings.DISCOVER_MAX_ROUNDS,
+                    len(seen),
+                    state["rejected"],
+                    "; ".join(state["reasons"][:10]) or "none",
                 )
-                if not queries:
-                    logger.warning("discovery[%s]: no reformulated queries; stopping", run_id)
-                    break
+            else:
+                logger.info(
+                    "discovery[%s]: stage=summary sources_found=%d new=%d existing=%d "
+                    "candidates=%d rejected=%d",
+                    run_id,
+                    state["sources_found"],
+                    state["sources_new"],
+                    state["sources_existing"],
+                    len(seen),
+                    state["rejected"],
+                )
 
-        # Search engines exhausted and still nothing usable: ask the LLM for known
-        # supplier domains directly and verify them (fetch + classify).
-        if state["sources_found"] < settings.DISCOVER_TARGET_SOURCES:
-            await try_seed_sites(db, run_id, state, seen, client=client)
+            # R18: last heartbeat marks the finalize phase (no raise past here)
+            _ctx = current_run_ctx()
+            if _ctx is not None:
+                await _ctx.heartbeat("finalize")
+            run.sources_found = state["sources_found"]
+            run.sources_new = state["sources_new"]
+            run.sources_existing = state["sources_existing"]
+            run.stats = finalize_stats(state, started_ms, stop_usage_tracking())
+            run.stats["rounds"] = rounds_done
+            run.status = "done"
+            run.finished_at = datetime.now(UTC)
+            await db.commit()
+            logger.info("discovery[%s]: stats=%s", run_id, run.stats)
 
-        if state["sources_found"] == 0:
-            logger.warning(
-                "discovery[%s]: stage=summary sources_found=0 rounds=%d candidates=%d "
-                "rejected=%d reasons=%s",
-                run_id,
-                settings.DISCOVER_MAX_ROUNDS,
-                len(seen),
-                state["rejected"],
-                "; ".join(state["reasons"][:10]) or "none",
-            )
-        else:
-            logger.info(
-                "discovery[%s]: stage=summary sources_found=%d new=%d existing=%d "
-                "candidates=%d rejected=%d",
-                run_id,
-                state["sources_found"],
-                state["sources_new"],
-                state["sources_existing"],
-                len(seen),
-                state["rejected"],
-            )
-
-        run.sources_found = state["sources_found"]
-        run.sources_new = state["sources_new"]
-        run.sources_existing = state["sources_existing"]
-        run.stats = finalize_stats(state, started_ms, stop_usage_tracking())
-        run.stats["rounds"] = rounds_done
-        run.status = "done"
-        run.finished_at = datetime.now(UTC)
-        await db.commit()
-        logger.info("discovery[%s]: stats=%s", run_id, run.stats)
+        except RunCancelled as e:
+            # R18: the cancel token was observed — finalize in a FRESH session
+            # (the mid-flight session may hold row locks); one log line total.
+            stop_usage_tracking()
+            await finalize_cancelled(run_id, e.phase, e.reason)
+            return
+        finally:
+            reset_run_context(ctx_token)

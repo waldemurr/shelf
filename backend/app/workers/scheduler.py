@@ -11,11 +11,19 @@ from app.db.models import Source
 from app.db.session import SessionLocal
 from app.queue.redis_arq import queue
 from app.queue.topics import CRAWL_REQUESTS
+from app.workers.run_context import reap_stale_runs
 
 logger = logging.getLogger(__name__)
 
 
 async def tick():
+    # R18 / Q-018: runs whose worker died mid-job are failed by the reaper so
+    # the UI never shows an eternally "running" run. Cheap: one indexed scan.
+    try:
+        await reap_stale_runs()
+    except Exception:
+        logger.exception("reaper failed")
+
     async with SessionLocal() as db:
         sources = (await db.execute(select(Source).where(Source.enabled.is_(True)))).scalars().all()
         for s in sources:

@@ -19,6 +19,14 @@ from app.workers.pipeline import (
     supplier_field_count,
     upsert_supplier_from_extraction,
 )
+from app.workers.run_context import (
+    RunContext,
+    RunCancelled,
+    finalize_cancelled,
+    maybe_checkpoint,
+    reset_run_context,
+    set_run_context,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -312,6 +320,23 @@ async def _extract(url: str, text: str, client=None) -> dict | None:
 
 
 async def job_enrich(ctx, payload: dict):
+    """R18: the enrich phase carries a RunContext too — cancel token observed
+    before every extraction LLM call, heartbeats show phase=enrich."""
+    run_id = payload.get("run_id")
+    if not run_id:
+        return await _job_enrich_inner(ctx, payload)
+    rctx = RunContext(run_id, phase="enrich")
+    token = set_run_context(rctx)
+    try:
+        return await _job_enrich_inner(ctx, payload)
+    except RunCancelled as e:
+        await finalize_cancelled(run_id, e.phase, e.reason)
+        return {"ok": False, "cancelled": True}
+    finally:
+        reset_run_context(token)
+
+
+async def _job_enrich_inner(ctx, payload: dict):
     url = payload["url"]
     html = payload.get("html", "")
     run_id = payload.get("run_id")
@@ -347,6 +372,7 @@ async def job_enrich(ctx, payload: dict):
         except Exception as e:
             logger.warning("enrich: BYO client resolution failed (%s); using system key", e)
             client = llm
+    await maybe_checkpoint("enrich")  # R18: cancel/heartbeat before LLM call
     data = await _extract(url, page_text(html), client=client)
     if data is None:
         stop_usage_tracking()
@@ -371,6 +397,7 @@ async def job_enrich(ctx, payload: dict):
             try:
                 doc = await _http.fetch(second_hop)
                 if doc.status == 200:
+                    await maybe_checkpoint("enrich")  # R18
                     more = await _extract(second_hop, page_text(doc.html), client=client)
                     if more and more.get("is_supplier_page", True):
                         data = _merge_extraction(data, more)

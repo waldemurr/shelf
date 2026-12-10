@@ -153,7 +153,7 @@ export type OfferInput = {
   notes?: string | null;
 };
 
-export type DiscoverStatus = "pending" | "running" | "done" | "failed";
+export type DiscoverStatus = "pending" | "running" | "done" | "failed" | "cancelled";  // R18: cancelled via run cancel token
 
 export type DiscoverRun = {
   run_id: string;

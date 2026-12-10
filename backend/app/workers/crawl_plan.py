@@ -37,6 +37,7 @@ from app.core.config import settings
 from app.db.session import SessionLocal
 from app.fetchers.http import HttpFetcher
 from app.workers.pipeline import domain_of
+from app.workers.run_context import maybe_checkpoint
 from app.workers.tasks import _extract, page_text
 
 logger = logging.getLogger(__name__)
@@ -188,12 +189,19 @@ async def pagination_urls(entry_url: str, entry_html: str, *, lookahead: int = 3
 
 async def fetch_pages(urls: list[str], *, stats: dict | None = None) -> list[tuple[str, str]]:
     """Fetch candidate pages concurrently within the per-domain budget and
-    politeness knobs; returns [(url, html)] for usable 200-HTML pages."""
+    politeness knobs; returns [(url, html)] for usable 200-HTML pages.
+
+    R18: every page start is a cancellation checkpoint (no-op without a run
+    context, e.g. tests)."""
+    await maybe_checkpoint("collect")
     urls = urls[: settings.CRAWL_MAX_PAGES_PER_DOMAIN]
     sem = asyncio.Semaphore(settings.CRAWL_DOMAIN_CONCURRENCY)
 
     async def one(url: str) -> tuple[str, str] | None:
         async with sem:
+            # R18: the token is observed BETWEEN CRAWL PAGES — an in-flight
+            # fetch finishes, the next page never starts.
+            await maybe_checkpoint("collect")
             if settings.CRAWL_DOMAIN_JITTER_MS:
                 # politeness jitter, not crypto
                 await asyncio.sleep(random.uniform(  # noqa: S311
@@ -285,6 +293,8 @@ async def _extract_batch_chunk(chunk: list[tuple[str, str]], *, client=None) -> 
         f"PAGES ({len(chunk)}):\n{body}\n"
         f"\nReturn one object per page as described.{BATCH_EXTRACT_INSTRUCTION}"
     )
+    # R18: checkpoint before the batch-extraction LLM call
+    await maybe_checkpoint("collect")
     try:
         # Real JSON schema (qwen4 matrix A2/A4: 100% strict parses with
         # grammar-constrained decoding + thinking off). maxItems caps bound
@@ -322,6 +332,7 @@ async def run_crawl_plan(
     `client` lets user-owned runs extract on their own key (R4)."""
     stats: dict = {}
     entry_domain = domain_of(entry_url)
+    await maybe_checkpoint("collect")  # R18: heartbeat + cancel on plan start
 
     # sitemap + pagination candidates, scored, same-domain only
     candidates = await sitemap_urls(entry_url)

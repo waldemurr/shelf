@@ -144,6 +144,13 @@ class Settings(BaseSettings):
     # deep-enriches the top supplier with empty contacts (depth 1, 5 pages).
     AGENT_DEEP_ENRICH_AUTO: bool = False
 
+    # ---- Run lifecycle (R18): cancellation + heartbeat observability ----
+    # A run whose stats.last_heartbeat_at is older than this is reaped to
+    # failed/stats.error='stale_worker' by the scheduler (Q-018).
+    RUN_STALE_SECONDS: int = 900
+    # Cancel-token TTL and the hard wall-clock deadline for one run.
+    RUN_MAX_LIFETIME_SECONDS: int = 3600
+
     # ---- Offers (R3) ----
     # Freshness traffic lights computed server-side from recorded_at/valid_until.
     OFFER_FRESHNESS_DAYS_WARN: int = 30
