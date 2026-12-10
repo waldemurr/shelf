@@ -117,6 +117,9 @@ def _history_out(r: SupplierCardHistory) -> dict[str, Any]:
         "seq": r.seq,
         "supplier_id": str(r.supplier_id),
         "action": r.action,
+        # R13: provenance (card_edit | deep_enrich | ...; manager | agent | system)
+        "source": r.source,
+        "initiator": r.initiator,
         "changed_by": str(r.changed_by) if r.changed_by else None,
         "changed_at": r.changed_at.isoformat() if r.changed_at else None,
         "snapshot_before": r.snapshot_before,

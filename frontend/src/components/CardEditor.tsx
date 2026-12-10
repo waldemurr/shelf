@@ -450,6 +450,10 @@ export function HistorySection({ s }: Props) {
               >
                 <span>
                   <span className="badge bg-slate-100 text-slate-600">{h.action}</span>{" "}
+                  {/* R13: provenance — deep-enrich rows come from the agent */}
+                  {h.source && h.source !== "card_edit" && (
+                    <span className="badge bg-indigo-50 text-indigo-700">{h.source}</span>
+                  )}{" "}
                   <span className="text-slate-400">{h.changed_at?.slice(0, 16).replace("T", " ")}</span>{" "}
                   <span className="text-xs text-slate-400">
                     {t("offers.changedBy")} {h.changed_by?.slice(0, 8) ?? "—"}

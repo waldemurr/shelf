@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.agent import DiscoveryRateLimited, run_agent
+from app.ai.agent import DeepEnrichRateLimited, DiscoveryRateLimited, run_agent
 from app.ai.client import LLMError, llm
 from app.ai.resolver import BYOBudgetExceeded, month_tokens_used, resolve_client, touch_last_used
 from app.api.deps import get_current_user
@@ -87,6 +87,15 @@ async def ask(
             status_code=429,
             detail={
                 "message": f"Один запуск поиска в {settings.AGENT_DISCOVER_COOLDOWN_SECONDS}с. "
+                f"Повторите через {e.retry_after}с.",
+                "retry_after_seconds": e.retry_after,
+            },
+        ) from e
+    except DeepEnrichRateLimited as e:
+        raise HTTPException(
+            status_code=429,
+            detail={
+                "message": f"Дообогащение этого поставщика уже запускалось недавно. "
                 f"Повторите через {e.retry_after}с.",
                 "retry_after_seconds": e.retry_after,
             },

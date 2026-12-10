@@ -138,10 +138,16 @@ async def insert_history(
     before: dict | None,
     after: dict | None,
     changed_by: uuid.UUID | None,
+    source: str = "card_edit",
+    initiator: str = "manager",
 ) -> SupplierCardHistory:
     row = SupplierCardHistory(
         supplier_id=supplier_id,
         action=action,
+        # R13: provenance — the deep-enrich tool and future agent surfaces
+        # label their rows so the audit trail answers "who wrote this".
+        source=source,
+        initiator=initiator,
         snapshot_before=before,
         snapshot_after=after,
         changed_by=changed_by,

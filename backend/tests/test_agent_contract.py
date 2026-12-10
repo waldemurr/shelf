@@ -188,9 +188,9 @@ async def test_native_mode_proposes_and_stops(monkeypatch, agent_env, no_llm):
             }
         return {"tool_calls": [], "content": "Предлагаю запустить поиск новых поставщиков."}
 
-    async def exec_propose(db, name, args, confirm, user_id):
+    async def exec_propose(db, name, args, confirm, user_id, client=None):
         assert name == "propose_discovery"
-        return await orig_exec(db, name, args, confirm, user_id)
+        return await orig_exec(db, name, args, confirm, user_id, client=client)
 
     monkeypatch.setattr(agent.llm, "chat", fake_chat)
     monkeypatch.setattr(agent, "_exec_tool", exec_propose)

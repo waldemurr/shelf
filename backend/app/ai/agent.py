@@ -73,6 +73,11 @@ Guardrails:
 - NEVER call start_discovery unless the user has explicitly approved the proposed
   run (their message confirms it). Discovery is expensive: minutes of browsing
   and multiple LLM calls.
+- enrich_supplier re-crawls one supplier's website and is expensive too. Call it
+  ONLY when the user explicitly asks to enrich a specific supplier ("уточни
+  контакты у ...", "догрузи данные", "проверь сайт"); set confirmed=true in that
+  case. When a card just has empty contacts, you may SUGGEST the enrichment in
+  your answer, but NEVER call the tool without that explicit request.
 - Don't invent regions; only use regions the user named (RU/BY/KZ or a city).
 - Always state why discovery is needed in the rationale.
 - Never expose raw tool JSON to the user; speak in their language."""
@@ -82,7 +87,7 @@ FALLBACK_SYSTEM = (
     + """
 
 You have NO function-calling capability here. Instead, reply with ONLY a JSON object:
-{"action": "search" | "propose_discovery" | "start_discovery" | "get_discovery_status" | "answer",
+{"action": "search" | "propose_discovery" | "start_discovery" | "get_discovery_status" | "enrich_supplier" | "answer",
  "params": {...}, "rationale": "one short sentence why",
  "answer": "short final answer if action=answer"}
 - search params: {"query": "...", "limit": 5}
@@ -90,6 +95,8 @@ You have NO function-calling capability here. Instead, reply with ONLY a JSON ob
 - start_discovery params: {"query": "...", "region": "RU"|"BY"|"KZ"|null} — only when the user
   already approved the proposal; the router still refuses without an explicit confirm flag
 - get_discovery_status params: {"run_id": "..."}
+- enrich_supplier params: {"supplier_id": "...", "name": "...", "fields": ["contacts","locations","categories"],
+  "confirmed": true} — ONLY when the user explicitly asked to enrich that supplier
 """
 )
 
@@ -174,9 +181,38 @@ TOOLS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "enrich_supplier",
+            "description": (
+                "Re-crawl ONE supplier's own website to fill its card: contacts, "
+                "locations, categories. R13: call ONLY on the user's explicit "
+                "request ('уточни контакты', 'догрузи данные', 'проверь сайт'); "
+                "when the card merely has empty contacts you may SUGGEST this "
+                "tool, never call it unprompted. Set confirmed=true only when "
+                "the user's message explicitly asks for the enrichment."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "supplier_id": {"type": "string"},
+                    "name": {"type": "string"},
+                    "fields": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["contacts", "locations", "categories"]},
+                    },
+                    "confirmed": {"type": "boolean"},
+                },
+                "required": ["confirmed"],
+            },
+        },
+    },
 ]
 
 DISCOVERY_RATE_LIMIT_KEY = "agent:discover:{user_id}"
+DEEP_ENRICH_SUPPLIER_KEY = "deep_enrich:supplier:{supplier_id}"
+DEEP_ENRICH_USER_KEY = "deep_enrich:user:{user_id}"
 FILTERS_CACHE_KEY = "agent:filters:{sha1}"
 
 
@@ -186,6 +222,14 @@ class DiscoveryRateLimited(Exception):
     def __init__(self, retry_after: int) -> None:
         self.retry_after = retry_after
         super().__init__(f"discovery cooldown: retry in {retry_after}s")
+
+
+class DeepEnrichRateLimited(Exception):
+    """enrich_supplier called inside the per-supplier or per-user cooldown."""
+
+    def __init__(self, retry_after: int) -> None:
+        self.retry_after = retry_after
+        super().__init__(f"deep enrich cooldown: retry in {retry_after}s")
 
 
 async def _extract_filters(
@@ -295,6 +339,41 @@ async def _mark_discovery_started(user_id: str | None) -> None:
         logger.warning("agent: cooldown write failed: %s", e)
 
 
+async def _deep_enrich_cooldown_remaining(supplier_id: str, user_id: str | None) -> int:
+    """Seconds left in either deep-enrich cooldown (per supplier / per user)."""
+    keys: list[str] = [DEEP_ENRICH_SUPPLIER_KEY.format(supplier_id=supplier_id)]
+    if user_id:
+        keys.append(DEEP_ENRICH_USER_KEY.format(user_id=user_id))
+    try:
+        redis = await queue.redis_client()
+        remaining = 0
+        for key in keys:
+            ttl = await redis.ttl(key)
+            remaining = max(remaining, max(ttl, 0))
+        return remaining
+    except Exception as e:
+        logger.warning("agent: deep-enrich cooldown check failed: %s", e)
+        return 0
+
+
+async def _mark_deep_enrich_run(supplier_id: str, user_id: str | None) -> None:
+    try:
+        redis = await queue.redis_client()
+        await redis.set(
+            DEEP_ENRICH_SUPPLIER_KEY.format(supplier_id=supplier_id),
+            "1",
+            ex=settings.DEEP_ENRICH_COOLDOWN_SECONDS,
+        )
+        if user_id:
+            await redis.set(
+                DEEP_ENRICH_USER_KEY.format(user_id=user_id),
+                "1",
+                ex=settings.DEEP_ENRICH_USER_COOLDOWN_SECONDS,
+            )
+    except Exception as e:
+        logger.warning("agent: deep-enrich cooldown write failed: %s", e)
+
+
 def _discovery_status(run: DiscoveryRun) -> dict[str, Any]:
     """Same shape as GET /discover/{run_id}."""
     return {
@@ -311,7 +390,12 @@ def _discovery_status(run: DiscoveryRun) -> dict[str, Any]:
 
 
 async def _exec_tool(
-    db: AsyncSession, name: str, args: dict[str, Any], confirm_discovery: bool, user_id: str | None
+    db: AsyncSession,
+    name: str,
+    args: dict[str, Any],
+    confirm_discovery: bool,
+    user_id: str | None,
+    client=None,
 ) -> dict[str, Any]:
     """Read-only tool execution (discovery start is consent-gated)."""
     if name == "search_suppliers":
@@ -386,6 +470,45 @@ async def _exec_tool(
         if run is None:
             return {"error": "run not found", "run_id": raw}
         return _discovery_status(run)
+    if name == "enrich_supplier":
+        # R13: explicit-request-only. The tool layer enforces the consent flag;
+        # the system prompt is the first guard, this check is the second.
+        if args.get("confirmed") is not True:
+            return {
+                "refused": "deep enrich not confirmed by the user; suggest it "
+                "instead and wait for an explicit request",
+            }
+        supplier = None
+        if args.get("supplier_id"):
+            try:
+                supplier = await db.get(Supplier, args["supplier_id"])
+            except ValueError:
+                supplier = None
+        if supplier is None and args.get("name"):
+            supplier = (
+                (await db.execute(select(Supplier).where(Supplier.name.ilike(f"%{args['name']}%"))))
+                .scalars()
+                .first()
+            )
+        if supplier is None:
+            return {"error": "supplier not found"}
+        remaining = await _deep_enrich_cooldown_remaining(str(supplier.id), user_id)
+        if remaining > 0:
+            raise DeepEnrichRateLimited(remaining)
+        from app.services.deep_enrich import enrich_supplier
+
+        result = await enrich_supplier(
+            db,
+            supplier,
+            fields=args.get("fields") or ["contacts", "locations", "categories"],
+            user_id=uuid.UUID(user_id) if user_id else None,
+            client=client,
+        )
+        await _mark_deep_enrich_run(str(supplier.id), user_id)
+        # compact for the tool-result message: never feed the model 50 urls
+        unmapped = result.pop("unmapped_categories", [])
+        result["unmapped_categories_top"] = unmapped[:5]
+        return result
     return {"error": f"unknown tool {name}"}
 
 
@@ -431,6 +554,7 @@ def _normalize_fallback_action(action: str) -> str:
         "propose_discovery": "propose_discovery",
         "start_discovery": "start_discovery",
         "get_discovery_status": "get_discovery_status",
+        "enrich_supplier": "enrich_supplier",
         "discover": "propose_discovery",  # legacy fallback verb
     }.get(action, "answer")
 
@@ -568,8 +692,11 @@ async def run_agent(
                 history=history,
                 proposal=proposal,
             )
-        return await asyncio.wait_for(runner, timeout=settings.AGENT_LLM_TIMEOUT_SECONDS)
-    except DiscoveryRateLimited:
+        unified = await asyncio.wait_for(runner, timeout=settings.AGENT_LLM_TIMEOUT_SECONDS)
+        if settings.AGENT_DEEP_ENRICH_AUTO:
+            unified = await _maybe_auto_deep_enrich(db, unified, user_id, client=client)
+        return unified
+    except (DiscoveryRateLimited, DeepEnrichRateLimited):
         raise  # consent/cooldown contract: the router turns this into HTTP 429
     except TimeoutError:
         logger.warning(
@@ -599,6 +726,64 @@ def _sanitize_history(history: list[dict[str, str]] | None) -> list[dict[str, st
             continue
         out.append({"role": role, "content": content})
     return out
+
+
+async def _maybe_auto_deep_enrich(
+    db: AsyncSession, unified: dict[str, Any], user_id: str | None, client=None
+) -> dict[str, Any]:
+    """AGENT_DEEP_ENRICH_AUTO (R13, default off): after a search answer, run
+    ONE bounded deep enrich (depth 1, 5 pages) for the top supplier whose card
+    has empty contacts. Best-effort: any failure is logged and the unified
+    contract goes out untouched. Trade-off documented in the README: with the
+    flag on, a search answer can take up to ~30s longer and spend extra LLM
+    tokens (extraction) — bounded by the same cooldowns as the manual tool."""
+    try:
+        result = unified.get("result") or {}
+        rows = result.get("suppliers") if isinstance(result, dict) else None
+        if not rows or not isinstance(rows, list):
+            return unified
+        top = rows[0] or {}
+        sid = top.get("id")
+        if not sid:
+            return unified
+        from sqlalchemy import func as _func, select as _select
+
+        from app.db.models import SupplierContact
+        from app.services.deep_enrich import auto_deep_enrich
+
+        n_contacts = (
+            await db.execute(
+                _select(_func.count())
+                .select_from(SupplierContact)
+                .where(SupplierContact.supplier_id == sid)
+            )
+        ).scalar_one()
+        if n_contacts > 0:
+            return unified
+        supplier = await db.get(Supplier, sid)
+        if supplier is None:
+            return unified
+        remaining = await _deep_enrich_cooldown_remaining(sid, user_id)
+        if remaining > 0:
+            unified["deep_enrich"] = {
+                "auto": True,
+                "skipped": "cooldown",
+                "retry_after_seconds": remaining,
+            }
+            return unified
+        enrich = await auto_deep_enrich(
+            db, supplier, user_id=uuid.UUID(user_id) if user_id else None, client=client
+        )
+        enrich["auto"] = True
+        unified["deep_enrich"] = enrich
+        # refresh the top card so the answer reflects what was just found
+        if enrich.get("updated"):
+            top.update(_supplier_card(supplier))
+    except DeepEnrichRateLimited:  # defensive: cooldowns are pre-checked above
+        return unified
+    except Exception as e:  # auto mode is a bonus, never a failure surface
+        logger.warning("agent: auto deep enrich skipped: %s", e)
+    return unified
 
 
 def _proposal_note(proposal: dict[str, Any] | None) -> str:
@@ -686,6 +871,7 @@ async def _run_native(
                         parsed if isinstance(parsed, dict) else {},
                         confirm_discovery,
                         user_id,
+                        client=client,
                     )
                 rationale = rationale or str(parsed.get("rationale") or "")
                 last_action = name
@@ -704,7 +890,7 @@ async def _run_native(
                         "content": json.dumps(to_jsonable(result), ensure_ascii=False)[:4000],
                     }
                 )
-    except DiscoveryRateLimited:
+    except (DiscoveryRateLimited, DeepEnrichRateLimited):
         raise
     except Exception as e:
         cid = uuid.uuid4().hex[:8]
@@ -811,9 +997,9 @@ async def _run_fallback(
         # to_jsonable: keep the contract JSON-safe even if a tool result grows a
         # Decimal/datetime/UUID field (search_suppliers returns Numeric columns).
         tool_result = to_jsonable(
-            await _exec_tool(db, tool_name, params, confirm_discovery, user_id)
+            await _exec_tool(db, tool_name, params, confirm_discovery, user_id, client=client)
         )
-    except DiscoveryRateLimited:
+    except (DiscoveryRateLimited, DeepEnrichRateLimited):
         raise  # consent/cooldown contract: the router turns this into HTTP 429
     except Exception as e:
         cid = uuid.uuid4().hex[:8]

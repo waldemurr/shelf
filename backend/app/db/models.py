@@ -406,7 +406,21 @@ class SupplierCardHistory(Base):
     # reverted_from_history_id)
     supplier_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)
     action: Mapped[str] = mapped_column(String(16))  # create | update | revert | merge
+    # R13: what wrote the row ("card_edit" | "deep_enrich" | "merge" | "revert")
+    # and through which surface ("manager" | "agent" | "system").
+    source: Mapped[str] = mapped_column(String(24), default="card_edit", server_default="card_edit")
+    initiator: Mapped[str] = mapped_column(String(16), default="manager", server_default="manager")
     snapshot_before: Mapped[dict | None] = mapped_column(JSONB)
     snapshot_after: Mapped[dict | None] = mapped_column(JSONB)
     changed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id"))
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AppCounter(Base):
+    """R13: named global counters (deep_enrich_runs, ...) — SQL-observable
+    stats for agent-driven work that is not a discovery run."""
+
+    __tablename__ = "app_counters"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[int] = mapped_column(BigInteger, default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

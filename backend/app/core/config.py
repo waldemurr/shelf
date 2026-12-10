@@ -131,6 +131,19 @@ class Settings(BaseSettings):
         "/contacts,/contact,/about,/o-kompanii,/catalog,/produkty,/kontakty"
     )
 
+    # ---- Deep enrich (R13): targeted per-supplier re-crawl via the agent ----
+    # Depth hard cap 2 (admin panel may lower it, never raise past 2).
+    DEEP_ENRICH_MAX_DEPTH: int = 1
+    DEEP_ENRICH_MAX_PAGES: int = 8
+    # How many LLM-ranked same-domain links are followed beyond the default paths.
+    DEEP_ENRICH_LLM_LINKS: int = 5
+    # Cooldowns: per supplier (re-crawl of one domain) and per user (abuse cap).
+    DEEP_ENRICH_COOLDOWN_SECONDS: int = 1800
+    DEEP_ENRICH_USER_COOLDOWN_SECONDS: int = 600
+    # Off by default (R13 decision): when true, a search answer automatically
+    # deep-enriches the top supplier with empty contacts (depth 1, 5 pages).
+    AGENT_DEEP_ENRICH_AUTO: bool = False
+
     # ---- Offers (R3) ----
     # Freshness traffic lights computed server-side from recorded_at/valid_until.
     OFFER_FRESHNESS_DAYS_WARN: int = 30

@@ -340,6 +340,9 @@ export type CardHistoryEntry = {
   seq: number;
   supplier_id: string;
   action: "create" | "update" | "revert" | "merge";
+  // R13 provenance: card_edit | deep_enrich | ...; manager | agent | system
+  source?: string;
+  initiator?: string;
   changed_by: string | null;
   changed_at: string | null;
   snapshot_before: Record<string, unknown> | null;
