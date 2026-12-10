@@ -297,3 +297,69 @@ async def test_filters_cache_hit_skips_llm(monkeypatch, agent_env):
     assert len(redis.store) == 1
     await agent._extract_filters("Сахар оптом", None)  # different query -> new call
     assert len(calls) == 2
+
+
+# ---- R14: result_refs in the unified contract --------------------------------
+
+
+async def test_result_refs_present_in_native_and_fallback(monkeypatch, agent_env, no_llm):
+    """R14: both tool modes emit result_refs whose ids MATCH the result ids —
+    search → supplier chips; start/get discovery → a run chip."""
+    # native: search returns one supplier, then the loop ends
+    patch_caps(monkeypatch, tools=True)
+
+    async def fake_chat(messages, model, task=None, temperature=0.2, tools=None,
+                        tool_choice=None, max_tokens=None, response_format=None):
+        if len(messages) == 2:
+            return {
+                "tool_calls": [
+                    {
+                        "id": "c1",
+                        "function": {
+                            "name": "search_suppliers",
+                            "arguments": json.dumps({"query": "молоко"}),
+                        },
+                    },
+                ],
+                "content": "",
+            }
+        return {"tool_calls": [], "content": "Нашёл одну карточку."}
+
+    async def exec_search(db, name, args, confirm, user_id, client=None):
+        return {"suppliers": [{"id": "sup-1", "name": "Молочка"}], "count": 1}
+
+    monkeypatch.setattr(agent.llm, "chat", fake_chat)
+    monkeypatch.setattr(agent, "_exec_tool", exec_search)
+
+    res = await agent.run_agent(FakeDb(), "молоко оптом", confirm_discovery=False, user_id="u1")
+    assert res["tool_mode"] == "native"
+    refs = res["result_refs"]
+    assert refs and refs[0]["kind"] == "supplier"
+    assert refs[0]["id"] == "sup-1"  # matches the result id
+    assert refs[0]["label"] == "Молочка"
+
+    # fallback: get_discovery_status run chip
+    patch_caps(monkeypatch, tools=False)
+
+    async def fake_chat_json(task, system, user, schema=None, max_tokens=512, strict=False):
+        if "Extract structured search filters" in system:
+            return JSONResult(ok=True, data={"q": user, "category": None, "region": None})
+        return JSONResult(
+            ok=True,
+            data={"action": "get_discovery_status",
+                  "params": {"run_id": "11111111-2222-3333-4444-555555555555"}},
+        )
+
+    async def exec_status(db, name, args, confirm, user_id, client=None):
+        return {"run_id": "11111111-2222-3333-4444-555555555555", "status": "done",
+                "sources_new": 3, "sources_existing": 1}
+
+    monkeypatch.setattr(agent.llm, "chat_json", fake_chat_json)
+    monkeypatch.setattr(agent, "_exec_tool", exec_status)
+
+    res2 = await agent.run_agent(FakeDb(), "статус поиска", confirm_discovery=False, user_id="u1")
+    assert res2["tool_mode"] == "json_fallback"
+    refs2 = res2["result_refs"]
+    assert refs2 and refs2[0]["kind"] == "discovery_run"
+    # fallback nests the tool result: contract.result = {"result": {...}, "answer": ...}
+    assert refs2[0]["id"] == res2["result"]["result"]["run_id"]

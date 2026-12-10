@@ -176,13 +176,23 @@ export type AgentAction =
   | "propose_discovery"
   | "start_discovery"
   | "get_discovery_status"
+  | "enrich_supplier"
   | "answer";
+
+/** R14: entity the answer mentions — a chip in the chat opens the side panel. */
+export type ResultRef = {
+  kind: "supplier" | "discovery_run" | "offer";
+  id: string;
+  label: string;
+};
 
 /** Unified agent contract — identical in native tool and json_fallback modes. */
 export type AgentResponse = {
   action: AgentAction;
   filters: { q?: string; category?: string | null; region?: string | null };
   result: Record<string, unknown>;
+  /** R14: entity chips (ids match `result`); click opens the side panel. */
+  result_refs?: ResultRef[];
   rationale: string;
   tool_mode: "native" | "json_fallback";
   tools_unavailable_reason: string | null;

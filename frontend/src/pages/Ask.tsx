@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   apiErrorText,
@@ -16,11 +17,12 @@ import {
   renameSession,
   reorderSessions,
 } from "../api";
-import type { AgentFolder, AgentResponse, AgentSession } from "../api";
+import type { AgentFolder, AgentResponse, AgentSession, ResultRef } from "../api";
 import { Spinner } from "../components/Spinner";
 import MarkdownText from "../components/MarkdownText";
+import EntityDrawer from "../components/EntityDrawer";
 
-type Exchange = { q: string; a: string | null; error?: string };
+type Exchange = { q: string; a: string | null; error?: string; refs?: ResultRef[] };
 
 /** Text shown to the user from the unified agent response (no raw tool JSON).
  * Shared by the live chat and the persisted-history renderer (R8). */
@@ -55,6 +57,7 @@ export function responseText(res: AgentResponse): string {
  * R8: conversations persist (folders + sessions in a left sidebar with DnD). */
 export default function Ask() {
   const { t } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [input, setInput] = useState("");
   const [history, setHistory] = useState<Exchange[]>([]);
   // Set when the agent proposed a discovery run: the next send confirms it.
@@ -92,7 +95,10 @@ export default function Ask() {
         } else {
           const contract = { ...(m.content as object), action: m.action } as AgentResponse;
           const x = hist[hist.length - 1];
-          if (x && x.a === null) x.a = responseText(contract);
+          if (x && x.a === null) {
+            x.a = responseText(contract);
+            x.refs = contract.result_refs;
+          }
           lastAction = m.action;
         }
       }
@@ -123,7 +129,9 @@ export default function Ask() {
     onSuccess: (res, vars) => {
       setPendingProposal(res.action === "propose_discovery");
       setHistory((h) =>
-        h.map((x, i) => (i === h.length - 1 ? { ...x, a: responseText(res) } : x)),
+        h.map((x, i) =>
+          i === h.length - 1 ? { ...x, a: responseText(res), refs: res.result_refs } : x,
+        ),
       );
       if (!vars.sid && res.session_id) setActiveSessionId(res.session_id);
       refreshSidebar();
@@ -223,6 +231,20 @@ export default function Ask() {
   }
 
   const rootSessions = sessions.filter((s) => s.folder_id === null);
+
+  // ---- R14 side panel: ?panel=<kind>:<id>, shareable, survives reload ----
+  const panel = searchParams.get("panel");
+  function openPanel(ref: ResultRef) {
+    const kind = ref.kind === "discovery_run" ? "discover" : ref.kind;
+    const next = new URLSearchParams(searchParams);
+    next.set("panel", `${kind}:${ref.id}`);
+    setSearchParams(next);
+  }
+  function closePanel() {
+    const next = new URLSearchParams(searchParams);
+    next.delete("panel");
+    setSearchParams(next, { replace: true });
+  }
 
   const SessionRow = (s: AgentSession) => (
     <div
@@ -378,11 +400,30 @@ export default function Ask() {
                     // R12: agent rationale/messages are LLM free text — markdown
                     <MarkdownText text={x.a} className="text-slate-700" />
                   )}
+                  {/* R14: entity chips -> side panel */}
+                  {!x.error && x.refs && x.refs.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
+                      {x.refs.slice(0, 8).map((ref) => (
+                        <button
+                          key={`${ref.kind}:${ref.id}`}
+                          type="button"
+                          onClick={() => openPanel(ref)}
+                          className="badge max-w-full cursor-pointer bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-900/40 dark:text-sky-300"
+                          title={t("panel.openChip")}
+                        >
+                          {ref.kind === "discovery_run" ? "🔎" : "🏭"}
+                          <span className="truncate">{ref.label || ref.id.slice(0, 8)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           ))}
         </div>
+
+        <EntityDrawer panel={panel} onClose={closePanel} />
 
         <form onSubmit={submit} className="card flex gap-2 p-3">
           <input

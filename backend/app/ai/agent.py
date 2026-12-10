@@ -508,6 +508,7 @@ async def _exec_tool(
         # compact for the tool-result message: never feed the model 50 urls
         unmapped = result.pop("unmapped_categories", [])
         result["unmapped_categories_top"] = unmapped[:5]
+        result["supplier_name"] = supplier.name  # R14: entity chip label
         return result
     return {"error": f"unknown tool {name}"}
 
@@ -529,6 +530,40 @@ def _supplier_card(s: Supplier) -> dict[str, Any]:
     }
 
 
+def _result_refs(action: str, result: Any) -> list[dict[str, str]]:
+    """R14: entities this answer mentions, for the chat's side panel.
+
+    kind: supplier | discovery_run (offer stays in the type union for the
+    panel; agent answers never reference offers directly). Derived from the
+    SAME ids the result carries — never invented.
+    """
+    refs: list[dict[str, str]] = []
+    if not isinstance(result, dict):
+        return refs
+    # fallback mode nests the tool result: {"result": {...}, "answer": ...}
+    payload = (
+        result.get("result")
+        if isinstance(result.get("result"), dict) and not result.get("suppliers")
+        else result
+    )
+    if not isinstance(payload, dict):
+        return refs
+    if action == "search" and isinstance(payload.get("suppliers"), list):
+        for s in payload["suppliers"][:10]:
+            if isinstance(s, dict) and s.get("id"):
+                refs.append({"kind": "supplier", "id": str(s["id"]), "label": s.get("name") or ""})
+    if action in ("start_discovery", "get_discovery_status") and payload.get("run_id"):
+        label = payload.get("query") or f"run {str(payload['run_id'])[:8]}"
+        refs.append({"kind": "discovery_run", "id": str(payload["run_id"]), "label": label})
+    if action == "answer" and payload.get("supplier_id"):  # deep enrich (R13)
+        refs.append({
+            "kind": "supplier",
+            "id": str(payload["supplier_id"]),
+            "label": payload.get("supplier_name") or "",
+        })
+    return refs
+
+
 def _unified(
     action: str,
     filters: dict,
@@ -541,6 +576,8 @@ def _unified(
         "action": action,
         "filters": filters,
         "result": result,
+        # R14: entity chips for the side panel (both tool modes + error contract)
+        "result_refs": _result_refs(action, result),
         "rationale": rationale,
         "tool_mode": tool_mode,
         "tools_unavailable_reason": tools_unavailable_reason,
