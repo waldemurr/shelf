@@ -401,6 +401,26 @@ findings:
   found_by: verifier-20261209
   found_at: 2026-12-09
 
+- id: Q-020
+  module: backend/app/services/backup.py
+  severity: low
+  kind: decision
+  title: 'Postgres backup service delivered (record per owner request, not a defect): pg_dump/pg_restore
+    wrapper with retention, on-demand CLI + in-container arq cron'
+  evidence: 'Gap before the fix: no pg_dump/pg_restore anywhere in the repo (`grep -rn "pg_dump" backend/`
+    empty) and no backup volume in docker-compose.yml — the only persistent store had no backup/restore
+    path. Delivered in 0c07bf2: app/services/backup.py (dump/restore/retention, sha256 sidecars, PGPASSWORD
+    via env never argv, partial-dump cleanup on failure), app/scripts/backup.py CLI (--list/--prune/--restore
+    [--yes]), arq cron job_backup daily 03:00 UTC inside the worker (BACKUP_ENABLED gate), `backups` volume
+    on api+worker, postgresql-client-18 from PGDG in the image (server is PG18; Debian trixie ships at
+    most client-17). Verify: uv run pytest backend/tests/test_backup.py (13 tests); in-container smoke:
+    docker compose run --rm --no-deps worker python -m app.scripts.backup --list'
+  status: fix-proposed
+  fix_commit: 0c07bf2
+  test: backend/tests/test_backup.py
+  found_by: cline-20261210
+  found_at: 2026-12-10
+
 hypotheses:
 - module: backend/app/workers/discovery.py
   question: DuckDuckGo HTML result links are relative "//duckduckgo.com/l/?uddg=..." redirects, so 
