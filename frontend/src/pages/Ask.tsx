@@ -28,7 +28,15 @@ type Exchange = { q: string; a: string | null; error?: string; refs?: ResultRef[
  * Shared by the live chat and the persisted-history renderer (R8). */
 export function responseText(res: AgentResponse): string {
   if (res.action === "propose_discovery") {
-    const r = res.result as { query?: string; region?: string | null };
+    const r = res.result as {
+      query?: string;
+      region?: string | null;
+      queued_for_approval?: boolean;
+    };
+    // R17: buyers' proposals are queued for a manager — no confirm loop
+    if (r.queued_for_approval) {
+      return `${res.rationale}\n\nЗапрос на поиск новых поставщиков${r.region ? ` (${r.region})` : ""} отправлен менеджеру на согласование. Статус можно посмотреть в «Кабинете».`;
+    }
     return `${res.rationale}\n\nЗапустить поиск новых поставщиков${r.region ? ` (${r.region})` : ""}? Подтвердите, и я начну.`;
   }
   const result = res.result as { answer?: string; count?: number; suppliers?: unknown[] };

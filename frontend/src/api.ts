@@ -539,3 +539,53 @@ export async function fetchAdminSettingsHistory(): Promise<AdminSettingHistoryEn
   const { data } = await api.get<{ items: AdminSettingHistoryEntry[] }>("/admin/settings/history");
   return data.items;
 }
+
+
+// --- R17: discovery requests (buyer queue) ---
+
+export type DiscoveryRequestItem = {
+  id: string;
+  query: string;
+  region?: string | null;
+  status: "pending" | "approved" | "rejected" | "started";
+  review_note?: string | null;
+  run_id?: string | null;
+  created_at?: string | null;
+  user_id?: string;
+  user_email?: string | null;
+  rationale?: string | null;
+};
+
+export async function createDiscoveryRequest(
+  query: string,
+  region?: string | null,
+  rationale?: string,
+): Promise<{ request_id: string }> {
+  const { data } = await api.post("/discover/requests", {
+    query,
+    region: region || null,
+    rationale: rationale || null,
+  });
+  return data;
+}
+
+export async function fetchMyDiscoveryRequests(): Promise<DiscoveryRequestItem[]> {
+  const { data } = await api.get<{ items: DiscoveryRequestItem[] }>("/discover/requests/mine");
+  return data.items;
+}
+
+export async function fetchAdminDiscoveryRequests(status?: string): Promise<DiscoveryRequestItem[]> {
+  const { data } = await api.get<{ items: DiscoveryRequestItem[] }>("/admin/discovery-requests", {
+    params: status ? { status } : undefined,
+  });
+  return data.items;
+}
+
+export async function approveDiscoveryRequest(id: string): Promise<{ run_id: string }> {
+  const { data } = await api.post(`/admin/discovery-requests/${id}/approve`, {});
+  return data;
+}
+
+export async function rejectDiscoveryRequest(id: string, reason: string): Promise<void> {
+  await api.post(`/admin/discovery-requests/${id}/reject`, { reason });
+}

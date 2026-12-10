@@ -381,3 +381,109 @@ async def settings_history(
             for r in rows
         ]
     }
+
+
+# ---- R17: discovery requests (buyer queue) ---------------------------------------
+
+
+@router.get("/discovery-requests")
+async def list_discovery_requests(
+    status_filter: str | None = Query(default=None, alias="status"),
+    db: AsyncSession = Depends(get_db),
+    _admin: User = Depends(require_admin),
+) -> dict:
+    from app.db.models import DiscoveryRequest as _DR
+
+    q = select(_DR).order_by(_DR.created_at.desc()).limit(100)
+    if status_filter:
+        q = q.where(_DR.status == status_filter)
+    rows = (await db.execute(q)).scalars().all()
+    requester_ids = {r.user_id for r in rows}
+    users = {
+        u.id: u.email
+        for u in (
+            await db.execute(select(User).where(User.id.in_(requester_ids))) if requester_ids else select(User).where(False)
+        ).scalars().all()
+    }
+    return {
+        "items": [
+            {
+                "id": str(r.id),
+                "user_id": str(r.user_id),
+                "user_email": users.get(r.user_id),
+                "query": r.query,
+                "region": r.region,
+                "rationale": r.rationale,
+                "status": r.status,
+                "review_note": r.review_note,
+                "run_id": str(r.run_id) if r.run_id else None,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.post("/discovery-requests/{request_id}/approve", status_code=status.HTTP_202_ACCEPTED)
+async def approve_discovery_request(
+    request_id: str,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> dict:
+    """R17: approval creates the run — attributed to the REQUESTER (they can
+    poll its results), reviewed_by records who approved."""
+    from uuid import UUID as _UUID
+
+    from app.queue.redis_arq import queue as _queue
+    from app.queue.topics import DISCOVER_REQUESTS
+
+    from app.db.models import DiscoveryRequest as _DR
+
+    try:
+        req = await db.get(_DR, _UUID(request_id))
+    except ValueError:
+        req = None
+    if req is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "request not found")
+    if req.status != "pending":
+        raise HTTPException(status.HTTP_409_CONFLICT, f"request already {req.status}")
+    run = DiscoveryRun(user_id=req.user_id, query=req.query, region=req.region, status="pending")
+    db.add(run)
+    await db.flush()
+    req.status = "started"
+    req.run_id = run.id
+    req.reviewed_by = admin.id
+    req.reviewed_at = datetime.now(UTC)
+    await db.commit()
+    await _queue.enqueue(DISCOVER_REQUESTS, {"run_id": str(run.id)})
+    return {"request_id": str(req.id), "run_id": str(run.id), "status": req.status}
+
+
+@router.post("/discovery-requests/{request_id}/reject")
+async def reject_discovery_request(
+    request_id: str,
+    body: dict,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> dict:
+    from uuid import UUID as _UUID
+
+    from app.db.models import DiscoveryRequest as _DR
+
+    reason = str(body.get("reason") or "").strip()
+    if not reason:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "reason required")
+    try:
+        req = await db.get(_DR, _UUID(request_id))
+    except ValueError:
+        req = None
+    if req is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "request not found")
+    if req.status != "pending":
+        raise HTTPException(status.HTTP_409_CONFLICT, f"request already {req.status}")
+    req.status = "rejected"
+    req.review_note = reason
+    req.reviewed_by = admin.id
+    req.reviewed_at = datetime.now(UTC)
+    await db.commit()
+    return {"request_id": str(req.id), "status": req.status, "review_note": reason}

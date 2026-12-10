@@ -30,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.ai.client import LLMError, current_usage, llm
 from app.ai.json_utils import extract_json
 from app.core.config import settings
-from app.db.models import DiscoveryRun, Supplier
+from app.db.models import DiscoveryRequest, DiscoveryRun, Supplier
 from app.queue.redis_arq import queue
 from app.queue.topics import DISCOVER_REQUESTS
 
@@ -339,6 +339,36 @@ async def _mark_discovery_started(user_id: str | None) -> None:
         logger.warning("agent: cooldown write failed: %s", e)
 
 
+DISCOVERY_REQUEST_KEY = "discovery_req:{user_id}"
+
+
+async def _discovery_request_cooldown_remaining(user_id: str | None) -> int:
+    """Seconds left in the per-user discovery-request cooldown (R17)."""
+    if not user_id:
+        return 0
+    try:
+        redis = await queue.redis_client()
+        ttl = await redis.ttl(DISCOVERY_REQUEST_KEY.format(user_id=user_id))
+        return max(ttl, 0)
+    except Exception as e:
+        logger.warning("agent: request cooldown check failed: %s", e)
+        return 0
+
+
+async def _mark_discovery_request(user_id: str | None) -> None:
+    if not user_id:
+        return
+    try:
+        redis = await queue.redis_client()
+        await redis.set(
+            DISCOVERY_REQUEST_KEY.format(user_id=user_id),
+            "1",
+            ex=settings.DISCOVERY_REQUEST_COOLDOWN_SECONDS,
+        )
+    except Exception as e:
+        logger.warning("agent: request cooldown write failed: %s", e)
+
+
 async def _deep_enrich_cooldown_remaining(supplier_id: str, user_id: str | None) -> int:
     """Seconds left in either deep-enrich cooldown (per supplier / per user)."""
     keys: list[str] = [DEEP_ENRICH_SUPPLIER_KEY.format(supplier_id=supplier_id)]
@@ -396,6 +426,7 @@ async def _exec_tool(
     confirm_discovery: bool,
     user_id: str | None,
     client=None,
+    user_role: str | None = None,
 ) -> dict[str, Any]:
     """Read-only tool execution (discovery start is consent-gated)."""
     if name == "search_suppliers":
@@ -423,7 +454,36 @@ async def _exec_tool(
             )
         return {"supplier": _supplier_card(s) if s else None}
     if name == "propose_discovery":
-        # Read-only: never starts anything.
+        # Read-only: never starts anything. R17: for a BUYER the proposal is a
+        # queued discovery request for manager approval (no run, no confirm loop).
+        if user_role == "buyer":
+            # the same per-user cooldown as POST /discover/requests — the agent
+            # path must not be a way around it
+            remaining = await _discovery_request_cooldown_remaining(user_id)
+            if remaining > 0:
+                return {
+                    "proposed": False,
+                    "rate_limited": True,
+                    "retry_after_seconds": remaining,
+                    "query": args.get("query") or "",
+                }
+            req = DiscoveryRequest(
+                user_id=uuid.UUID(user_id) if user_id else None,
+                query=args.get("query") or "",
+                region=args.get("region"),
+                rationale=args.get("rationale") or "search results were insufficient",
+            )
+            db.add(req)
+            await db.commit()
+            await _mark_discovery_request(user_id)
+            return {
+                "proposed": True,
+                "queued_for_approval": True,
+                "request_id": str(req.id),
+                "query": req.query,
+                "region": req.region,
+                "rationale": req.rationale,
+            }
         return {
             "proposed": True,
             "query": args.get("query") or "",
@@ -431,6 +491,14 @@ async def _exec_tool(
             "rationale": args.get("rationale") or "search results were insufficient",
         }
     if name == "start_discovery":
+        if user_role == "buyer":
+            # R17: start_discovery is not exposed to buyers — they queue a
+            # request instead (propose_discovery does that automatically).
+            return {
+                "started": False,
+                "refused": "buyers do not start discovery directly; the proposal "
+                "was queued as a discovery request for manager approval",
+            }
         if not (confirm_discovery and args.get("confirmed") is True):
             return {
                 "started": False,
@@ -469,6 +537,8 @@ async def _exec_tool(
             run = None
         if run is None:
             return {"error": "run not found", "run_id": raw}
+        if user_role == "buyer" and str(run.user_id) != (user_id or ""):
+            return {"error": "run not found", "run_id": raw}  # not enumerable
         return _discovery_status(run)
     if name == "enrich_supplier":
         # R13: explicit-request-only. The tool layer enforces the consent flag;
@@ -660,6 +730,7 @@ async def run_agent(
     client=None,
     history: list[dict[str, str]] | None = None,
     proposal: dict[str, Any] | None = None,
+    user_role: str | None = None,
 ) -> dict[str, Any]:
     """Answer a user query; always returns the unified output contract.
 
@@ -716,6 +787,7 @@ async def run_agent(
                 client=client,
                 history=history,
                 proposal=proposal,
+                user_role=user_role,
             )
         else:
             runner = _run_fallback(
@@ -728,6 +800,7 @@ async def run_agent(
                 client=client,
                 history=history,
                 proposal=proposal,
+                user_role=user_role,
             )
         unified = await asyncio.wait_for(runner, timeout=settings.AGENT_LLM_TIMEOUT_SECONDS)
         if settings.AGENT_DEEP_ENRICH_AUTO:
@@ -851,6 +924,7 @@ async def _run_native(
     client=None,
     history: list[dict[str, str]] | None = None,
     proposal: dict[str, Any] | None = None,
+    user_role: str | None = None,
 ) -> dict[str, Any]:
     mode = "native"
     system = SYSTEM
@@ -909,6 +983,7 @@ async def _run_native(
                         confirm_discovery,
                         user_id,
                         client=client,
+                        user_role=user_role,
                     )
                 rationale = rationale or str(parsed.get("rationale") or "")
                 last_action = name
@@ -968,6 +1043,7 @@ async def _run_fallback(
     client=None,
     history: list[dict[str, str]] | None = None,
     proposal: dict[str, Any] | None = None,
+    user_role: str | None = None,
 ) -> dict[str, Any]:
     mode = "json_fallback"
     fallback_system = FALLBACK_SYSTEM
@@ -1034,7 +1110,10 @@ async def _run_fallback(
         # to_jsonable: keep the contract JSON-safe even if a tool result grows a
         # Decimal/datetime/UUID field (search_suppliers returns Numeric columns).
         tool_result = to_jsonable(
-            await _exec_tool(db, tool_name, params, confirm_discovery, user_id, client=client)
+            await _exec_tool(
+                db, tool_name, params, confirm_discovery, user_id,
+                client=client, user_role=user_role,
+            )
         )
     except (DiscoveryRateLimited, DeepEnrichRateLimited):
         raise  # consent/cooldown contract: the router turns this into HTTP 429

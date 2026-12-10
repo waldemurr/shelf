@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Spinner } from "../components/Spinner";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { apiErrorText, deleteLlmConfig, fetchLlmConfig, saveLlmConfig } from "../api";
+import { apiErrorText, deleteLlmConfig, fetchLlmConfig, saveLlmConfig , fetchMyDiscoveryRequests } from "../api";
 import { useAuth } from "../auth";
 
 /** R4: profile + bring-your-own LLM key. The backend never returns the key —
@@ -181,6 +182,43 @@ function LlmKeySection() {
 
 /** Manager task #5: own profile. Saved/notes/history land here once the
  *  backend exposes those endpoints. */
+/** R17: a buyer's queued discovery requests with their review status. */
+function MyRequestsSection() {
+  const { t } = useTranslation();
+  const { data, isPending } = useQuery({
+    queryKey: ["myDiscoveryRequests"],
+    queryFn: fetchMyDiscoveryRequests,
+    refetchInterval: 20000,
+  });
+  if (isPending) return <Spinner className="h-4 w-4" />;
+  if (!data || data.length === 0) return null;
+  const statusCls: Record<string, string> = {
+    pending: "bg-amber-50 text-amber-700",
+    started: "bg-emerald-50 text-emerald-700",
+    approved: "bg-emerald-50 text-emerald-700",
+    rejected: "bg-red-50 text-red-700",
+  };
+  return (
+    <div className="card space-y-2 p-5">
+      <div className="text-sm font-semibold">{t("account.myRequests")}</div>
+      <ul className="space-y-2 text-sm">
+        {data.map((r) => (
+          <li key={r.id} className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{r.query}</span>
+            {r.region && <span className="text-slate-400">({r.region})</span>}
+            <span className={`badge ${statusCls[r.status] ?? "bg-slate-100 text-slate-600"}`}>
+              {t(`account.requestStatus.${r.status}`)}
+            </span>
+            {r.status === "rejected" && r.review_note && (
+              <span className="text-xs text-red-500">{r.review_note}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function Account() {
   const { t } = useTranslation();
   const { user, logout } = useAuth();
@@ -220,6 +258,7 @@ export default function Account() {
         </div>
       </div>
       <LlmKeySection />
+      <MyRequestsSection />
       <p className="text-xs text-slate-400">{t("account.comingSoon")}</p>
     </div>
   );

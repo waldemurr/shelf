@@ -187,7 +187,7 @@ def test_result_ref_shapes():
 async def test_ask_appends_messages_to_session(db_session, monkeypatch):
     a = await _user(db_session, "ask")
 
-    async def fake_run_agent(db, query, confirm_discovery=False, user_id=None, client=None,
+    async def fake_run_agent(db, query, confirm_discovery=False, user_id=None, client=None, user_role=None,
                              history=None, proposal=None):
         return {**CONTRACT, "rationale": f"ответ на {query}"}
 
@@ -224,7 +224,7 @@ async def test_ask_appends_messages_to_session(db_session, monkeypatch):
 async def test_ask_title_truncated_to_column_limit(db_session, monkeypatch):
     a = await _user(db_session, "trunc")
 
-    async def fake_run_agent(db, query, confirm_discovery=False, user_id=None, client=None,
+    async def fake_run_agent(db, query, confirm_discovery=False, user_id=None, client=None, user_role=None,
                              history=None, proposal=None):
         return CONTRACT
 

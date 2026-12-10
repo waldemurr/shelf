@@ -3,7 +3,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   apiErrorText,
+  approveDiscoveryRequest,
   cancelAdminRun,
+  fetchAdminDiscoveryRequests,
   fetchAdminLastBackup,
   fetchAdminRuns,
   fetchAdminSettings,
@@ -12,21 +14,23 @@ import {
   patchAdminSetting,
   patchAdminUser,
   rerunAdminRun,
+  rejectDiscoveryRequest,
   resetAdminUserPassword,
 } from "../api";
-import type { AdminRun, AdminSetting, AdminUser } from "../api";
+import type { AdminRun, AdminSetting, AdminUser, DiscoveryRequestItem } from "../api";
 import { Spinner } from "../components/Spinner";
 
-type Tab = "users" | "runs" | "backups" | "settings";
+type Tab = "users" | "runs" | "requests" | "backups" | "settings";
 
 const TABS: { key: Tab; labelKey: string }[] = [
   { key: "users", labelKey: "admin.tabUsers" },
   { key: "runs", labelKey: "admin.tabRuns" },
+  { key: "requests", labelKey: "admin.tabRequests" },
   { key: "backups", labelKey: "admin.tabBackups" },
   { key: "settings", labelKey: "admin.tabSettings" },
 ];
 
-function fmtDate(v: string | null): string {
+function fmtDate(v: string | null | undefined): string {
   return v ? v.slice(0, 16).replace("T", " ") : "—";
 }
 
@@ -384,6 +388,130 @@ function SettingsTab() {
   );
 }
 
+// ---- Discovery requests tab (R17) ----------------------------------------------
+
+function RequestsTab() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [err, setErr] = useState<string | null>(null);
+  const { data, isPending } = useQuery({
+    queryKey: ["adminRequests"],
+    queryFn: () => fetchAdminDiscoveryRequests(),
+    refetchInterval: 15000,
+  });
+
+  const invalidate = () => {
+    qc.invalidateQueries({ queryKey: ["adminRequests"] });
+    qc.invalidateQueries({ queryKey: ["adminRuns"] });
+  };
+  const approve = useMutation({
+    mutationFn: (id: string) => approveDiscoveryRequest(id),
+    onSuccess: () => {
+      setErr(null);
+      invalidate();
+    },
+    onError: (e) => setErr(apiErrorText(e, t("common.error"))),
+  });
+  const reject = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+      rejectDiscoveryRequest(id, reason),
+    onSuccess: () => {
+      setErr(null);
+      invalidate();
+    },
+    onError: (e) => setErr(apiErrorText(e, t("common.error"))),
+  });
+
+  const statusBadge = (s: DiscoveryRequestItem["status"]) => {
+    const cls: Record<string, string> = {
+      pending: "bg-amber-50 text-amber-700",
+      started: "bg-emerald-50 text-emerald-700",
+      approved: "bg-emerald-50 text-emerald-700",
+      rejected: "bg-red-50 text-red-700",
+    };
+    return <span className={`badge ${cls[s] ?? "bg-slate-100 text-slate-600"}`}>{s}</span>;
+  };
+
+  const rows = [...(data ?? [])].sort((a, b) =>
+    a.status === "pending" && b.status !== "pending" ? -1
+      : b.status === "pending" && a.status !== "pending" ? 1 : 0,
+  );
+
+  return (
+    <div className="space-y-3">
+      <Err msg={err} />
+      {isPending ? (
+        <Spinner />
+      ) : (
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-left text-xs uppercase tracking-wide text-slate-400">
+              <th className="py-2">{t("admin.query")}</th>
+              <th className="py-2">{t("admin.requester")}</th>
+              <th className="py-2">{t("admin.status")}</th>
+              <th className="py-2">{t("admin.requestNote")}</th>
+              <th className="py-2">{t("admin.created")}</th>
+              <th className="py-2">{t("admin.actions")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-t border-slate-100 dark:border-slate-800">
+                <td className="max-w-48 py-2" title={r.query}>
+                  {r.query} {r.region ? `(${r.region})` : ""}
+                </td>
+                <td className="py-2 text-slate-500">{r.user_email ?? r.user_id?.slice(0, 8)}</td>
+                <td className="py-2">{statusBadge(r.status)}</td>
+                <td className="max-w-40 truncate py-2 text-xs text-slate-500" title={String(r.review_note ?? r.rationale ?? "")}>
+                  {r.status === "rejected" ? r.review_note : r.rationale}
+                </td>
+                <td className="py-2 text-slate-500">{fmtDate(r.created_at)}</td>
+                <td className="flex gap-2 py-2">
+                  {r.status === "pending" && (
+                    <>
+                      <button
+                        type="button"
+                        className="text-xs text-emerald-700 hover:underline"
+                        onClick={() => approve.mutate(r.id)}
+                        disabled={approve.isPending}
+                      >
+                        {t("admin.approve")}
+                      </button>
+                      <button
+                        type="button"
+                        className="text-xs text-red-600 hover:underline"
+                        onClick={() => {
+                          const reason = window.prompt(t("admin.rejectReasonPrompt")) ?? "";
+                          if (reason.trim()) reject.mutate({ id: r.id, reason: reason.trim() });
+                        }}
+                        disabled={reject.isPending}
+                      >
+                        {t("admin.reject")}
+                      </button>
+                    </>
+                  )}
+                  {r.run_id && (
+                    <span className="text-xs text-slate-400" title={r.run_id}>
+                      → run {r.run_id.slice(0, 8)}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={6} className="py-6 text-center text-slate-400">
+                  {t("admin.noRequests")}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 // ---- page ------------------------------------------------------------------------
 
 /** R15: single /admin route, tabs per the brief. Admin-only (role admin). */
@@ -412,6 +540,7 @@ export default function Admin() {
       <div className="card p-4">
         {tab === "users" && <UsersTab />}
         {tab === "runs" && <RunsTab />}
+        {tab === "requests" && <RequestsTab />}
         {tab === "backups" && <BackupsTab />}
         {tab === "settings" && <SettingsTab />}
       </div>

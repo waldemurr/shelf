@@ -151,6 +151,9 @@ class Settings(BaseSettings):
     # Cancel-token TTL and the hard wall-clock deadline for one run.
     RUN_MAX_LIFETIME_SECONDS: int = 3600
 
+    # ---- Discovery requests (R17): buyer queue for manager approval ----
+    DISCOVERY_REQUEST_COOLDOWN_SECONDS: int = 3600
+
     # ---- Offers (R3) ----
     # Freshness traffic lights computed server-side from recorded_at/valid_until.
     OFFER_FRESHNESS_DAYS_WARN: int = 30

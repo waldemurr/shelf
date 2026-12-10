@@ -251,6 +251,13 @@ const ru = {
     resetOk: "Пароль изменён — вы вошли в аккаунт.",
     resetInvalid: "Ссылка недействительна или устарела. Попросите администратора отправить новую.",
     resetMissingToken: "В ссылке нет токена сброса пароля.",
+    tabRequests: "Запросы на поиск",
+    requester: "Автор",
+    requestNote: "Комментарий",
+    approve: "Одобрить",
+    reject: "Отклонить",
+    rejectReasonPrompt: "Причина отклонения:",
+    noRequests: "Запросов нет",
   },
   account: {
     title: "Кабинет",
@@ -260,6 +267,13 @@ const ru = {
     logout: "Выйти",
     comingSoon:
       "Сохранённые поставщики, заметки и история поисков появятся здесь, когда бэкенд отдаст эндпоинты /account/saved и /account/notes.",
+    myRequests: "Мои запросы на поиск",
+    requestStatus: {
+      pending: "Ожидает согласования",
+      approved: "Одобрен",
+      started: "Запущен",
+      rejected: "Отклонён",
+    },
     byo: {
       title: "Свой LLM-ключ",
       warning:
@@ -527,6 +541,13 @@ const en = {
     resetOk: "Password changed — you are signed in.",
     resetInvalid: "The link is invalid or expired. Ask an admin to send a new one.",
     resetMissingToken: "The link is missing its reset token.",
+    tabRequests: "Discovery requests",
+    requester: "Author",
+    requestNote: "Comment",
+    approve: "Approve",
+    reject: "Reject",
+    rejectReasonPrompt: "Rejection reason:",
+    noRequests: "No requests",
   },
   account: {
     title: "Account",
@@ -536,7 +557,14 @@ const en = {
     logout: "Sign out",
     comingSoon:
       "Saved suppliers, notes and search history will appear here once the backend exposes the /account/saved and /account/notes endpoints.",
-    byo: {
+        myRequests: "My discovery requests",
+    requestStatus: {
+      pending: "Awaiting approval",
+      approved: "Approved",
+      started: "Started",
+      rejected: "Rejected",
+    },
+byo: {
       title: "Your own LLM key",
       warning:
         "All AI requests — supplier search, card enrichment, explanations and the AI assistant — run through your key and are billed to your balance. Set a token limit below to avoid surprises.",

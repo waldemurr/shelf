@@ -59,7 +59,7 @@ def patch_caps(monkeypatch, tools: bool = True) -> None:
 
 
 async def _user(db_session) -> User:
-    u = User(email=f"ctx-{uuid.uuid4().hex[:8]}@t.ru", password_hash="x")
+    u = User(email=f"ctx-{uuid.uuid4().hex[:8]}@t.ru", password_hash="x", role="manager")  # R17: buyers cannot start runs
     db_session.add(u)
     await db_session.flush()
     return u
@@ -188,7 +188,7 @@ async def test_ask_passes_history_and_proposal_to_run_agent(db_session, monkeypa
     seen: dict = {}
     calls: list = []
 
-    async def fake_run_agent(db, query, confirm_discovery=False, user_id=None, client=None,
+    async def fake_run_agent(db, query, confirm_discovery=False, user_id=None, client=None, user_role=None,
                              history=None, proposal=None):
         calls.append(1)
         # second ask proposes a discovery run; the proposal must be persisted
@@ -472,6 +472,7 @@ async def test_history_load_failure_degrades_ask(monkeypatch):
         pass
 
     class FakeUser:
+        role = "manager"
         id = "u1"
 
     seen: dict = {}
@@ -479,7 +480,7 @@ async def test_history_load_failure_degrades_ask(monkeypatch):
     async def exploding_history(db, user_id, session_id):
         raise RuntimeError("agent_messages exploded")
 
-    async def fake_run_agent(db, query, confirm_discovery=False, user_id=None, client=None,
+    async def fake_run_agent(db, query, confirm_discovery=False, user_id=None, client=None, user_role=None,
                              history=None, proposal=None):
         seen["history"] = history
         seen["proposal"] = proposal

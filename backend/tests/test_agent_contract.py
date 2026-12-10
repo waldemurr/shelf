@@ -188,7 +188,7 @@ async def test_native_mode_proposes_and_stops(monkeypatch, agent_env, no_llm):
             }
         return {"tool_calls": [], "content": "Предлагаю запустить поиск новых поставщиков."}
 
-    async def exec_propose(db, name, args, confirm, user_id, client=None):
+    async def exec_propose(db, name, args, confirm, user_id, client=None, user_role=None):
         assert name == "propose_discovery"
         return await orig_exec(db, name, args, confirm, user_id, client=client)
 
@@ -325,7 +325,7 @@ async def test_result_refs_present_in_native_and_fallback(monkeypatch, agent_env
             }
         return {"tool_calls": [], "content": "Нашёл одну карточку."}
 
-    async def exec_search(db, name, args, confirm, user_id, client=None):
+    async def exec_search(db, name, args, confirm, user_id, client=None, user_role=None):
         return {"suppliers": [{"id": "sup-1", "name": "Молочка"}], "count": 1}
 
     monkeypatch.setattr(agent.llm, "chat", fake_chat)
@@ -350,7 +350,7 @@ async def test_result_refs_present_in_native_and_fallback(monkeypatch, agent_env
                   "params": {"run_id": "11111111-2222-3333-4444-555555555555"}},
         )
 
-    async def exec_status(db, name, args, confirm, user_id, client=None):
+    async def exec_status(db, name, args, confirm, user_id, client=None, user_role=None):
         return {"run_id": "11111111-2222-3333-4444-555555555555", "status": "done",
                 "sources_new": 3, "sources_existing": 1}
 
