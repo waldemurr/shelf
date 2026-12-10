@@ -91,3 +91,16 @@ async def require_manager(
             detail="manager role required",
         )
     return user
+
+
+async def require_admin(
+    user: User = Depends(get_current_user),
+) -> User:
+    """R15: admin-only endpoints. Managers/buyers get 403 — the DB row is the
+    source of truth, not the JWT claim."""
+    if user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="admin role required",
+        )
+    return user

@@ -17,6 +17,14 @@ logger = logging.getLogger(__name__)
 
 
 async def tick():
+    # R15: keep the admin's runtime knobs live in this process as well
+    try:
+        from app.core.runtime import refresh_runtime_settings
+
+        await refresh_runtime_settings()
+    except Exception:
+        logger.exception("runtime settings refresh failed")
+
     # R18 / Q-018: runs whose worker died mid-job are failed by the reaper so
     # the UI never shows an eternally "running" run. Cheap: one indexed scan.
     try:

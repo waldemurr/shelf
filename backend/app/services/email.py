@@ -102,3 +102,41 @@ async def send_verification_email(to: str, token: str) -> bool:
         return False
     logger.info("email: verification sent to=%s subject=%r", to, VERIFICATION_SUBJECT)
     return True
+
+
+PASSWORD_RESET_SUBJECT = "ShelfSense: сброс пароля"
+
+
+def _reset_bodies(link: str, ttl_hours: int) -> tuple[str, str]:
+    text = (
+        "Был запрошен сброс пароля для вашего аккаунта ShelfSense.\n\n"
+        f"{link}\n\n"
+        f"Ссылка действует {ttl_hours} ч. и срабатывает один раз.\n"
+        "Если вы не запрашивали сброс — просто проигнорируйте письмо."
+    )
+    html = (
+        '<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px">'
+        "<h2>Сброс пароля</h2>"
+        f"<p>Ссылка для сброса пароля (действует {ttl_hours} ч., один раз):</p>"
+        f'<p><a href="{link}" '
+        'style="display:inline-block;padding:10px 18px;background:#0284c7;'
+        'color:#ffffff;border-radius:8px;text-decoration:none">'
+        "Задать новый пароль</a></p>"
+        f'<p style="color:#64748b;font-size:12px">{link}</p>'
+        "</div>"
+    )
+    return text, html
+
+
+async def send_password_reset_email(to: str, token: str) -> bool:
+    """Best-effort admin-initiated password reset (R15) — same contract as the
+    verification email: log failures, never raise."""
+    link = f"{settings.FRONTEND_URL.rstrip('/')}/reset-password?token={quote(token)}"
+    text, html = _reset_bodies(link, VERIFICATION_TTL_HOURS)
+    try:
+        await send_email(to, PASSWORD_RESET_SUBJECT, text, html)
+    except Exception as e:
+        logger.error("email: password reset send to %s failed: %s", to, e)
+        return False
+    logger.info("email: password reset sent to=%s subject=%r", to, PASSWORD_RESET_SUBJECT)
+    return True

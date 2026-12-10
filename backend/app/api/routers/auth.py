@@ -104,6 +104,10 @@ async def login(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
     if settings.EMAIL_VERIFICATION_REQUIRED and not user.email_verified:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "email_not_verified")
+    if not user.is_active:  # R15: admin-deactivated accounts cannot sign in
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "account_disabled")
+    user.last_login_at = datetime.now(timezone.utc)  # R15: admin visibility
+    await db.commit()
     return {"access_token": create_access_token(user.id, user.role), "token_type": "bearer"}
 
 
@@ -145,3 +149,28 @@ async def resend_verification(body: ResendIn, db: AsyncSession = Depends(get_db)
     await db.commit()
     await email_svc.send_verification_email(user.email, token)
     return {"verification_required": True, "email": user.email}
+
+
+class ResetPasswordIn(BaseModel):
+    token: str
+    new_password: str
+
+
+@router.post("/reset-password")
+async def reset_password(body: ResetPasswordIn, db: AsyncSession = Depends(get_db)) -> dict:
+    """R15: consume the admin-initiated reset token and set a new password."""
+    if len(body.new_password) < 8:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "password_too_short")
+    token_hash = email_svc.hash_verification_token(body.token)
+    user = (
+        await db.execute(select(User).where(User.password_reset_token == token_hash))
+    ).scalars().first()
+    sent_at = user.password_reset_sent_at if user else None
+    if user is None or sent_at is None or (
+        datetime.now(timezone.utc) - sent_at
+    ).total_seconds() > settings.EMAIL_VERIFICATION_TTL_SECONDS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid_token")
+    user.password_hash = hash_password(body.new_password)
+    user.password_reset_token = None
+    await db.commit()
+    return {"access_token": create_access_token(user.id, user.role), "token_type": "bearer"}

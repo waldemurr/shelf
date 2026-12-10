@@ -706,6 +706,18 @@ async def run_discovery(run_id: str):
         run.status = "running"
         await db.commit()
 
+        # R15: runtime settings live in every process — refresh at job start so
+        # this run uses the admin's current knobs (e.g. classifier threshold).
+        from app.core.runtime import refresh_runtime_settings
+
+        await refresh_runtime_settings()
+        logger.info(
+            "discovery[%s]: runtime settings classifier_min_confidence=%s max_rounds=%d",
+            run_id,
+            settings.DISCOVER_CLASSIFIER_MIN_CONFIDENCE,
+            settings.DISCOVER_MAX_ROUNDS,
+        )
+
         # R18: cancellation + heartbeat context travels with the whole job
         ctx = RunContext(run_id)
         ctx_token = set_run_context(ctx)

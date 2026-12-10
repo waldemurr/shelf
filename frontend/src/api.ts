@@ -436,3 +436,106 @@ export async function deleteSupplierLocation(
 ): Promise<void> {
   await api.delete(`/suppliers/${supplierId}/locations/${locationId}`);
 }
+
+
+// --- R15: admin panel ---
+
+export type AdminUser = {
+  id: string;
+  email: string;
+  role: string;
+  email_verified: boolean;
+  is_active: boolean;
+  created_at: string | null;
+  last_login_at: string | null;
+};
+
+export async function fetchAdminUsers(): Promise<AdminUser[]> {
+  const { data } = await api.get<{ items: AdminUser[] }>("/admin/users");
+  return data.items;
+}
+
+export async function patchAdminUser(
+  id: string,
+  patch: { role?: string; is_active?: boolean },
+): Promise<AdminUser> {
+  const { data } = await api.patch<AdminUser>(`/admin/users/${id}`, patch);
+  return data;
+}
+
+export async function resetAdminUserPassword(id: string): Promise<void> {
+  await api.post(`/admin/users/${id}/reset-password`, {});
+}
+
+export type AdminRun = {
+  id: string;
+  query: string;
+  region: string | null;
+  status: string;
+  sources_new: number;
+  suppliers_found: number;
+  duration_ms?: number | null;
+  phase?: string | null;
+  last_heartbeat_at?: string | null;
+  tokens: number;
+  started_at: string | null;
+  finished_at: string | null;
+  /** stats.error (e.g. "stale_worker" from the R18 reaper) */
+  error?: string | null;
+};
+
+export async function fetchAdminRuns(status?: string): Promise<AdminRun[]> {
+  const { data } = await api.get<{ items: AdminRun[] }>("/admin/discovery-runs", {
+    params: status ? { status } : undefined,
+  });
+  return data.items;
+}
+
+export async function rerunAdminRun(id: string): Promise<{ run_id: string }> {
+  const { data } = await api.post(`/admin/discovery-runs/${id}/rerun`, {});
+  return data;
+}
+
+export async function cancelAdminRun(id: string): Promise<void> {
+  await api.post(`/admin/discovery-runs/${id}/cancel`, {});
+}
+
+export type AdminBackup = {
+  filename: string;
+  created_at: string;
+  size_bytes: number;
+  status: string;
+};
+
+export async function fetchAdminLastBackup(): Promise<AdminBackup | null> {
+  const { data } = await api.get<{ backup: AdminBackup | null }>("/admin/backups/last");
+  return data.backup;
+}
+
+export type AdminSetting = {
+  key: string;
+  current: unknown;
+  stored: string | null;
+};
+
+export async function fetchAdminSettings(): Promise<AdminSetting[]> {
+  const { data } = await api.get<{ settings: AdminSetting[] }>("/admin/settings");
+  return data.settings;
+}
+
+export async function patchAdminSetting(key: string, value: string | number | boolean): Promise<void> {
+  await api.patch("/admin/settings", { key, value });
+}
+
+export type AdminSettingHistoryEntry = {
+  key: string;
+  old_value: string | null;
+  new_value: string | null;
+  changed_by: string | null;
+  changed_at: string | null;
+};
+
+export async function fetchAdminSettingsHistory(): Promise<AdminSettingHistoryEntry[]> {
+  const { data } = await api.get<{ items: AdminSettingHistoryEntry[] }>("/admin/settings/history");
+  return data.items;
+}

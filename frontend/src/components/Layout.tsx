@@ -41,6 +41,11 @@ export default function Layout({ children }: { children: ReactNode }) {
             <NavLink to="/account" className={linkCls}>
               {t("nav.account")}
             </NavLink>
+            {user?.role === "admin" && (
+              <NavLink to="/admin" className={linkCls}>
+                {t("nav.admin")}
+              </NavLink>
+            )}
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm">
             <button

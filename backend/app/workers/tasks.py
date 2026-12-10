@@ -39,6 +39,9 @@ def _pick_fetcher(enable_camoufox: bool):
 
 
 async def job_crawl(ctx, payload: dict):
+    from app.core.runtime import refresh_runtime_settings
+
+    await refresh_runtime_settings()  # R15: admin knobs apply per job
     url = payload["url"]
     enable_cf = payload.get("camoufox", False)
     fetcher = _pick_fetcher(enable_cf)
@@ -337,6 +340,9 @@ async def job_enrich(ctx, payload: dict):
 
 
 async def _job_enrich_inner(ctx, payload: dict):
+    from app.core.runtime import refresh_runtime_settings
+
+    await refresh_runtime_settings()  # R15: admin knobs apply per job
     url = payload["url"]
     html = payload.get("html", "")
     run_id = payload.get("run_id")

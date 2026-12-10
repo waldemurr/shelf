@@ -13,6 +13,8 @@ import Ask from "./pages/Ask";
 import Account from "./pages/Account";
 import Auth from "./pages/Auth";
 import VerifyEmail from "./pages/VerifyEmail";
+import Admin from "./pages/Admin";
+import ResetPassword from "./pages/ResetPassword";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -64,6 +66,17 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
               <Route path="/auth" element={<Auth />} />
               {/* R16: verification email link target (public, signs in on success). */}
               <Route path="/verify-email" element={<VerifyEmail />} />
+              {/* R15: admin panel — the API enforces the role; this gate hides the route. */}
+              {/* R15: admin-initiated password reset link target (public). */}
+              <Route path="/reset-password" element={<ResetPassword />} />
+              <Route
+                path="/admin"
+                element={
+                  <RequireAuth>
+                    <Admin />
+                  </RequireAuth>
+                }
+              />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Layout>

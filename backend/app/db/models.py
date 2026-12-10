@@ -231,6 +231,39 @@ class User(Base):
     email_verification_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # R15 (admin panel): lifecycle fields — deactivation instead of hard delete,
+    # last-login visibility for the admin table.
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true", nullable=False)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # R15: admin-initiated password reset (same hashed-single-use-token pattern).
+    password_reset_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    password_reset_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class RuntimeSetting(Base):
+    """R15: admin-editable runtime settings (whitelisted keys only, validated
+    server-side). The whitelist in app.core.runtime defines type + range; the
+    refresh layer pushes values onto the settings singleton in every process."""
+
+    __tablename__ = "runtime_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(String(256))
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class RuntimeSettingHistory(Base):
+    """R15: audit trail for every settings change (key, old, new, who, when)."""
+
+    __tablename__ = "runtime_settings_history"
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=_uuid)
+    key: Mapped[str] = mapped_column(String(64), index=True)
+    old_value: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    new_value: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    changed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class UserNote(Base):

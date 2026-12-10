@@ -22,6 +22,7 @@ const STATUS_TONE: Record<DiscoverStatus, string> = {
   running: "bg-sky-50 text-sky-700 animate-pulse",
   done: "bg-emerald-50 text-emerald-700",
   failed: "bg-red-50 text-red-700",
+  cancelled: "bg-amber-50 text-amber-700", // R18
 };
 
 export function StatusBadge({ status }: { status: DiscoverStatus }) {

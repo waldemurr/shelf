@@ -66,7 +66,7 @@ export type Me = {
   id: string;
   email: string;
   locale: string;
-  role?: string; // buyer | manager
+  role?: string; // buyer | manager | admin
 };
 
 // R4: the user's own LLM credentials. The API never returns the key — last4 only.
