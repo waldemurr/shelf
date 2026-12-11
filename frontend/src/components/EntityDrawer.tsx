@@ -24,7 +24,7 @@ const KIND_ICONS: Record<string, string> = {
 function Backdrop({ onClose }: { onClose: () => void }) {
   return (
     <div
-      className="fixed inset-0 z-40 bg-slate-900/30"
+      className="fixed inset-0 z-40 bg-black/30"
       onClick={onClose}
       aria-hidden
     />
@@ -56,7 +56,7 @@ function SupplierPanel({ id, onClose }: { id: string; onClose: () => void }) {
 
   return (
     <>
-      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
         <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
           {KIND_ICONS.supplier} {t("panel.supplier")}
         </div>
@@ -163,7 +163,7 @@ function RunPanel({ id, onClose }: { id: string; onClose: () => void }) {
 
   return (
     <>
-      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+      <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
         <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">
           {KIND_ICONS.discovery_run} {t("panel.discoveryRun")}
         </div>
@@ -215,7 +215,7 @@ export default function EntityDrawer({
     <>
       <Backdrop onClose={onClose} />
       <aside
-        className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-slate-200 bg-white shadow-xl sm:w-[420px] dark:border-slate-700 dark:bg-slate-900"
+        className="fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l border-slate-200 bg-white shadow-xl sm:w-[420px]"
         role="dialog"
         aria-label={t("panel.title")}
       >

@@ -394,7 +394,9 @@ findings:
     a light page. grep -rnoE "dark:(hover:)?[a-z0-9-]*(white|slate|sky)" frontend/src lists all 40 offending tokens
     across 8 files (index.css, CardEditor.tsx, Admin.tsx, Ask.tsx, SupplierDetail.tsx, Layout.tsx, Auth.tsx, MarkdownText.tsx).
     red/emerald/indigo dark: variants are NOT themed and are correct — left untouched.'
-  status: open
+  status: fix-proposed
+  fix_commit: a22fdf9
+  test: 'grep -rnoE "dark:(hover:)?[a-z0-9-]*(white|slate|sky)" frontend/src --include="*.tsx" --include="*.ts" --include="*.css" (must return no matches)'
   found_by: cline-20261211
   found_at: 2026-12-11
 hypotheses:

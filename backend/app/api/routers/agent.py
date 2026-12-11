@@ -80,7 +80,7 @@ async def ask(
     try:
         result = await run_agent(
             db, body.query, confirm_discovery=body.confirm_discovery, user_id=str(user.id),
-            client=client, history=history, proposal=proposal,
+            client=client, history=history, proposal=proposal, user_role=user.role,
         )
     except DiscoveryRateLimited as e:
         raise HTTPException(
