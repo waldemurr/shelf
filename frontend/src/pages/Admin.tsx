@@ -81,7 +81,7 @@ function UsersTab() {
         </thead>
         <tbody>
           {(data ?? []).map((u) => (
-            <tr key={u.id} className="border-t border-slate-100 dark:border-slate-800">
+            <tr key={u.id} className="border-t border-slate-100">
               <td className="py-2">
                 {u.email}{" "}
                 {!u.is_active && (
@@ -91,7 +91,7 @@ function UsersTab() {
               <td className="py-2">
                 <select
                   aria-label={t("admin.role")}
-                  className="rounded border border-slate-200 bg-white px-1 py-0.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+                  className="rounded border border-slate-200 bg-white px-1 py-0.5 text-xs"
                   value={u.role}
                   onChange={(e) => patch.mutate({ id: u.id, body: { role: e.target.value } })}
                 >
@@ -212,7 +212,7 @@ function RunsTab() {
           </thead>
           <tbody>
             {(data ?? []).map((r: AdminRun) => (
-              <tr key={r.id} className="border-t border-slate-100 dark:border-slate-800">
+              <tr key={r.id} className="border-t border-slate-100">
                 <td className="max-w-48 truncate py-2" title={r.query}>
                   {r.query} {r.region ? `(${r.region})` : ""}
                 </td>
@@ -325,7 +325,7 @@ function SettingsTab() {
     const isBool = typeof s.current === "boolean";
     const isFloat = typeof s.current === "number" && !Number.isInteger(s.current);
     return (
-      <tr key={s.key} className="border-t border-slate-100 dark:border-slate-800">
+      <tr key={s.key} className="border-t border-slate-100">
         <td className="py-2 font-mono text-xs">{s.key}</td>
         <td className="py-2">
           {isBool ? (
@@ -375,7 +375,7 @@ function SettingsTab() {
           {(history.data ?? []).slice(0, 10).map((h, i) => (
             <li key={i}>
               <span className="font-mono">{h.key}</span>: {h.old_value ?? "—"} →{" "}
-              <span className="font-medium text-slate-700 dark:text-slate-300">{h.new_value}</span>{" "}
+              <span className="font-medium text-slate-700">{h.new_value}</span>{" "}
               <span className="text-slate-400">
                 {fmtDate(h.changed_at)} · {h.changed_by?.slice(0, 8) ?? "—"}
               </span>
@@ -456,7 +456,7 @@ function RequestsTab() {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} className="border-t border-slate-100 dark:border-slate-800">
+              <tr key={r.id} className="border-t border-slate-100">
                 <td className="max-w-48 py-2" title={r.query}>
                   {r.query} {r.region ? `(${r.region})` : ""}
                 </td>
@@ -521,8 +521,8 @@ export default function Admin() {
   const tabCls = (active: boolean) =>
     `rounded-lg px-3 py-1.5 text-sm font-medium transition ${
       active
-        ? "bg-sky-600 text-white dark:text-slate-950"
-        : "text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+        ? "bg-sky-600 text-white"
+        : "text-slate-600 hover:bg-slate-100"
     }`;
   return (
     <div className="space-y-4">
@@ -530,7 +530,7 @@ export default function Admin() {
         <h1 className="text-xl font-bold">{t("admin.title")}</h1>
         <p className="mt-1 text-sm text-slate-500">{t("admin.subtitle")}</p>
       </div>
-      <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+      <div className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
         {TABS.map(({ key, labelKey }) => (
           <button key={key} type="button" className={tabCls(tab === key)} onClick={() => setTab(key)}>
             {t(labelKey)}

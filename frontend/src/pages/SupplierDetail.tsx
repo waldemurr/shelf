@@ -136,7 +136,7 @@ export default function SupplierDetail() {
             {isManager && (
               <button
                 type="button"
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-50"
                 onClick={() => setEditing((v) => !v)}
               >
                 {editing ? t("offers.cancel") : t("supplier.edit")}

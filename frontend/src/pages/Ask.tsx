@@ -264,8 +264,8 @@ export default function Ask() {
       onDrop={() => handleDropOnSession(s)}
       className={`group flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm cursor-grab ${
         s.id === activeSessionId
-          ? "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100"
-          : "hover:bg-slate-100 dark:hover:bg-slate-800"
+          ? "bg-sky-100 text-sky-900"
+          : "hover:bg-slate-100"
       }`}
     >
       <button
@@ -382,7 +382,7 @@ export default function Ask() {
           {history.map((x, i) => (
             <div key={i} className="space-y-2">
               <div className="flex justify-end">
-                <div className="max-w-[85%] rounded-2xl rounded-br-md bg-sky-600 px-4 py-2 text-sm text-white dark:text-slate-950">
+                <div className="max-w-[85%] rounded-2xl rounded-br-md bg-sky-600 px-4 py-2 text-sm text-white">
                   {x.q}
                 </div>
               </div>
@@ -410,13 +410,13 @@ export default function Ask() {
                   )}
                   {/* R14: entity chips -> side panel */}
                   {!x.error && x.refs && x.refs.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2 dark:border-slate-800">
+                    <div className="mt-2 flex flex-wrap gap-1.5 border-t border-slate-100 pt-2">
                       {x.refs.slice(0, 8).map((ref) => (
                         <button
                           key={`${ref.kind}:${ref.id}`}
                           type="button"
                           onClick={() => openPanel(ref)}
-                          className="badge max-w-full cursor-pointer bg-sky-50 text-sky-700 hover:bg-sky-100 dark:bg-sky-900/40 dark:text-sky-300"
+                          className="badge max-w-full cursor-pointer bg-sky-50 text-sky-700 hover:bg-sky-100"
                           title={t("panel.openChip")}
                         >
                           {ref.kind === "discovery_run" ? "🔎" : "🏭"}

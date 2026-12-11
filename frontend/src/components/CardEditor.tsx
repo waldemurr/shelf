@@ -169,7 +169,7 @@ export default function CardEditor({ s }: Props) {
                 }
                 className={`rounded-full border px-3 py-1 text-xs ${
                   active
-                    ? "border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950 dark:text-sky-300"
+                    ? "border-sky-300 bg-sky-50 text-sky-800"
                     : "border-slate-200 text-slate-500 hover:border-slate-300"
                 }`}
               >
@@ -244,7 +244,7 @@ function ContactEditor({ s }: Props) {
       <table className="mt-2 w-full text-sm">
         <tbody>
           {s.contacts.map((c) => (
-            <tr key={c.id ?? c.value} className="border-b border-slate-100 dark:border-slate-800">
+            <tr key={c.id ?? c.value} className="border-b border-slate-100">
               <td className="py-1 pr-2 text-slate-500">{c.type}</td>
               <td className="py-1 pr-2 font-medium">{c.value}</td>
               <td className="py-1 pr-2">{c.person_name}</td>
@@ -349,7 +349,7 @@ function LocationEditor({ s }: Props) {
       <table className="mt-2 w-full text-sm">
         <tbody>
           {locations.map((l) => (
-            <tr key={l.id} className="border-b border-slate-100 dark:border-slate-800">
+            <tr key={l.id} className="border-b border-slate-100">
               <td className="py-1 pr-2 text-slate-500">{l.kind}</td>
               <td className="py-1 pr-2">{l.region ?? "—"}</td>
               <td className="py-1 pr-2 font-medium">{l.city ?? "—"}</td>
@@ -446,7 +446,7 @@ export function HistorySection({ s }: Props) {
             {(data ?? []).map((h: CardHistoryEntry) => (
               <li
                 key={h.id}
-                className="flex items-center justify-between gap-2 border-b border-slate-100 py-1 text-sm dark:border-slate-800"
+                className="flex items-center justify-between gap-2 border-b border-slate-100 py-1 text-sm"
               >
                 <span>
                   <span className="badge bg-slate-100 text-slate-600">{h.action}</span>{" "}
@@ -461,7 +461,7 @@ export function HistorySection({ s }: Props) {
                 </span>
                 <button
                   type="button"
-                  className="rounded border border-slate-200 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
+                  className="rounded border border-slate-200 px-2 py-0.5 text-xs text-slate-600 hover:bg-slate-50"
                   onClick={() => revert.mutate(h.id)}
                   disabled={revert.isPending}
                 >

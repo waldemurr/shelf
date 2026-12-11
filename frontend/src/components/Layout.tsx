@@ -65,7 +65,7 @@ export default function Layout({ children }: { children: ReactNode }) {
                   onClick={() => switchLocale(lng)}
                   className={`px-2 py-1 text-xs font-semibold uppercase transition ${
                     i18n.language.startsWith(lng)
-                      ? "bg-sky-600 text-white dark:text-slate-950"
+                      ? "bg-sky-600 text-white"
                       : "bg-white text-slate-600 hover:bg-slate-50"
                   }`}
                 >

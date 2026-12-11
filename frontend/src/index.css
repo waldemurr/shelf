@@ -68,7 +68,7 @@
     @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-100;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-950 dark:hover:bg-sky-500;
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-700 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-ghost {
     @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50;
@@ -83,7 +83,7 @@
   .markdown-text p { @apply my-2 leading-relaxed; }
   .markdown-text h1, .markdown-text h2, .markdown-text h3,
   .markdown-text h4, .markdown-text h5, .markdown-text h6 {
-    @apply my-3 font-semibold text-slate-900 dark:text-slate-100;
+    @apply my-3 font-semibold text-slate-900;
   }
   .markdown-text h1 { @apply text-lg; }
   .markdown-text h2 { @apply text-base; }
@@ -92,7 +92,7 @@
   .markdown-text ul { @apply my-2 list-disc space-y-1 pl-5; }
   .markdown-text ol { @apply my-2 list-decimal space-y-1 pl-5; }
   .markdown-text li { @apply leading-relaxed; }
-  .markdown-text strong { @apply font-semibold text-slate-900 dark:text-slate-100; }
+  .markdown-text strong { @apply font-semibold text-slate-900; }
   .markdown-text em { @apply italic; }
   .markdown-text del, .markdown-text s { @apply line-through; }
   .markdown-text code {
@@ -103,12 +103,12 @@
   }
   .markdown-text pre code { @apply bg-transparent p-0; }
   .markdown-text blockquote {
-    @apply my-2 border-l-4 border-slate-200 pl-3 text-slate-500 dark:border-slate-700;
+    @apply my-2 border-l-4 border-slate-200 pl-3 text-slate-500;
   }
   .markdown-text table { @apply my-2 w-full border-collapse text-sm; }
   .markdown-text th, .markdown-text td {
-    @apply border border-slate-200 px-2 py-1 text-left align-top dark:border-slate-700;
+    @apply border border-slate-200 px-2 py-1 text-left align-top;
   }
-  .markdown-text th { @apply bg-slate-50 font-medium dark:bg-slate-800; }
-  .markdown-text hr { @apply my-3 border-slate-200 dark:border-slate-700; }
+  .markdown-text th { @apply bg-slate-50 font-medium; }
+  .markdown-text hr { @apply my-3 border-slate-200; }
 }

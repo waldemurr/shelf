@@ -58,7 +58,7 @@ function SafeLink({
       href={href}
       target={isHttp ? "_blank" : undefined}
       rel="noopener noreferrer"
-      className="text-sky-700 underline hover:underline dark:text-sky-400"
+      className="text-sky-700 underline hover:underline"
     >
       {children}
     </a>
